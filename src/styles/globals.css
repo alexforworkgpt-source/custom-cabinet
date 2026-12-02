@@ -154,8 +154,13 @@
     --mobile-nav-clearance: calc(var(--mobile-nav-height) + var(--mobile-nav-offset) + 12px);
   }
 
+  .mobile-bottom-nav {
+    @apply bg-dark-900/75 backdrop-blur-md;
+  }
+
   /* Restore the dark branding shades inside the floating navigation on light pages. */
   .light .mobile-bottom-nav {
+    @apply bg-dark-900/70 backdrop-brightness-[.35];
     --color-dark-900: var(--color-nav-surface, 23, 23, 23);
     --color-dark-700: var(--color-nav-border, 64, 64, 64);
     --color-dark-400: var(--color-nav-muted, 163, 163, 163);

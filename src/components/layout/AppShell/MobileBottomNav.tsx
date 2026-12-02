@@ -55,7 +55,6 @@ export function MobileBottomNav({
     <nav
       className={cn(
         'mobile-bottom-nav fixed z-50 rounded-full p-2 transition-all duration-200 lg:hidden',
-        'bg-dark-900',
         'border border-dark-700/30 shadow-mobile-nav',
         isKeyboardOpen || isMenuOpen ? HIDDEN_UNDER_KEYBOARD : 'opacity-100',
       )}
