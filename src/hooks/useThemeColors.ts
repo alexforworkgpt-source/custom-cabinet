@@ -305,7 +305,7 @@ export function computeThemeCssVars(themeColors: ThemeColors): Record<string, st
   // Semantic colors (hex for direct use)
   const semanticVars = {
     // The floating navigation keeps the configured dark palette in either theme.
-    '--color-nav-surface': darkVars['--color-dark-900'],
+    '--color-nav-surface': darkVars['--color-dark-850'],
     '--color-nav-border': darkVars['--color-dark-700'],
     '--color-nav-muted': darkVars['--color-dark-400'],
     '--color-nav-hover': darkVars['--color-dark-200'],
