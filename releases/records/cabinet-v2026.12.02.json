@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "cabinet": {
+    "tag": "cabinet-v2026.12.02",
+    "sha": "e23cfa900c8e96c9ad7ac57c467e4a1edd24e8b5",
+    "tree_sha": "57f2fa919ba5bff9cb0320ac6d24c729a03d96ad"
+  },
+  "upstream": {
+    "repository": "https://github.com/BEDOLAGA-DEV/bedolaga-cabinet.git",
+    "tag": "v1.79.0",
+    "sha": "821c7b71823573a756de00418acb25118ede1c9c"
+  },
+  "bot": {
+    "repository": "https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot.git",
+    "sha": "64beb370e6d69b23d3b651f91033f3b72e9e1f56",
+    "backend_contract": "1",
+    "compatibility_evidence": "https://github.com/alexforworkgpt-source/custom-cabinet/blob/e23cfa900c8e96c9ad7ac57c467e4a1edd24e8b5/COMPATIBILITY.md"
+  },
+  "changes": [
+    "Keep the amount field, payment methods and classic traffic selection stable on focus and selection.",
+    "Align card elevation, support ticket geometry and spacing across loading and ready states.",
+    "Keep long profile names and Telegram handles on one line over the profile banner.",
+    "Match loading placeholders to classic purchase and renewal layouts and avoid a repeated fade.",
+    "Use a pill-shaped mobile navigation bar with the dark branding palette in both themes."
+  ],
+  "limitations": [
+    {
+      "id": "classic-auto-purchase",
+      "status": "OPEN",
+      "summary": "Classic purchase still requires manual confirmation after balance top-up."
+    },
+    {
+      "id": "physical-telegram-device",
+      "status": "BLOCKED",
+      "summary": "Physical Telegram Mini App and native client coverage is unverified for this release."
+    },
+    {
+      "id": "live-provider-coverage",
+      "status": "BLOCKED",
+      "summary": "External panel app configuration and merchant sandbox checkout/recurring flows were not part of the verified browser scope."
+    },
+    {
+      "id": "unused-legacy-email-wrapper",
+      "status": "OPEN",
+      "summary": "The unused createEmail wrapper is unchanged; current UI uses the supported combined endpoint."
+    },
+    {
+      "id": "daily-tariff-list-loading",
+      "status": "OPEN",
+      "summary": "A delayed subscriptions list can temporarily expose a renewal action for an active daily tariff. Reproduced on the previous stable and this candidate."
+    }
+  ],
+  "frontend_policy": {
+    "bscheker": "excluded",
+    "simple_mode": "excluded"
+  },
+  "owner_approved": true
+}
