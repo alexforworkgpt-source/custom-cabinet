@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "cabinet": {
+    "tag": "cabinet-v2026.12.02.1",
+    "sha": "e731ddc3ebf103973840b59d16d270cab0003a9d",
+    "tree_sha": "064b65b5d42ce0e01945f24f3f4a7c22f0136c6e"
+  },
+  "upstream": {
+    "repository": "https://github.com/BEDOLAGA-DEV/bedolaga-cabinet.git",
+    "tag": "v1.79.0",
+    "sha": "821c7b71823573a756de00418acb25118ede1c9c"
+  },
+  "bot": {
+    "repository": "https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot.git",
+    "sha": "64beb370e6d69b23d3b651f91033f3b72e9e1f56",
+    "backend_contract": "1",
+    "compatibility_evidence": "https://github.com/alexforworkgpt-source/custom-cabinet/blob/e731ddc3ebf103973840b59d16d270cab0003a9d/COMPATIBILITY.md"
+  },
+  "changes": [
+    "Keep the amount field, payment methods and classic traffic selection stable on focus and selection.",
+    "Align card elevation, support ticket geometry and spacing across loading and ready states.",
+    "Keep long profile names and Telegram handles on one line over the profile banner.",
+    "Match loading placeholders to classic purchase and renewal layouts and avoid a repeated fade.",
+    "Use a pill-shaped mobile navigation bar with the dark branding palette in both themes.",
+    "Update React Router from 8.3.0 to 8.5.3 and verify direct entry, Telegram back and payment return navigation."
+  ],
+  "limitations": [
+    {
+      "id": "classic-auto-purchase",
+      "status": "OPEN",
+      "summary": "Classic purchase still requires manual confirmation after balance top-up."
+    },
+    {
+      "id": "physical-telegram-device",
+      "status": "BLOCKED",
+      "summary": "Physical Telegram Mini App and native client coverage is unverified for this release."
+    },
+    {
+      "id": "live-provider-coverage",
+      "status": "BLOCKED",
+      "summary": "External panel app configuration and merchant sandbox checkout/recurring flows were not part of the verified browser scope."
+    },
+    {
+      "id": "unused-legacy-email-wrapper",
+      "status": "OPEN",
+      "summary": "The unused createEmail wrapper is unchanged; current UI uses the supported combined endpoint."
+    },
+    {
+      "id": "daily-tariff-list-loading",
+      "status": "OPEN",
+      "summary": "A delayed subscriptions list can temporarily expose a renewal action for an active daily tariff. Reproduced on the previous stable and this candidate."
+    },
+    {
+      "id": "i18next-audit",
+      "status": "OPEN",
+      "summary": "Dependency audit reports a moderate advisory for i18next. The Cabinet loads four bundled locale dictionaries."
+    }
+  ],
+  "frontend_policy": {
+    "bscheker": "excluded",
+    "simple_mode": "excluded"
+  },
+  "owner_approved": true
+}
