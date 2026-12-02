@@ -4,7 +4,7 @@ export function TicketListSkeleton() {
   return (
     <SkeletonGroup className="min-h-[200px] space-y-2">
       {[1, 2].map((row) => (
-        <div key={row} className="rounded-bento border border-dark-700/50 bg-dark-800/30 p-4">
+        <div key={row} className="rounded-xl border border-dark-700/50 bg-dark-800/30 p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <Skeleton className="h-6 w-1/2" />
             <Skeleton className="h-5 w-16" />

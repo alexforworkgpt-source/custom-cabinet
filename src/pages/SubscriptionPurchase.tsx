@@ -255,7 +255,7 @@ export default function SubscriptionPurchase() {
   const renderPage = (stage: SubscriptionLoadingStage, body: ReactNode) => (
     <PageEntrance className="space-y-6">
       {pageHeader}
-      <SubscriptionLoadingHeight stage={stage} smooth={!reducedMotion}>
+      <SubscriptionLoadingHeight stage={stage} smooth={!reducedMotion} animateReady={false}>
         {body}
       </SubscriptionLoadingHeight>
     </PageEntrance>
@@ -431,14 +431,12 @@ export default function SubscriptionPurchase() {
 
       {/* Purchase/Extend Section - Classic Mode */}
       {classicOptions && classicOptions.periods.length > 0 && (
-        <motion.div variants={fadeIn}>
-          <ClassicPurchaseWizard
-            classicOptions={classicOptions}
-            subscription={subscription}
-            subscriptionId={subscriptionId}
-            allowExpiredConfiguration={configureClassic}
-          />
-        </motion.div>
+        <ClassicPurchaseWizard
+          classicOptions={classicOptions}
+          subscription={subscription}
+          subscriptionId={subscriptionId}
+          allowExpiredConfiguration={configureClassic}
+        />
       )}
 
       {/* No options available fallback */}

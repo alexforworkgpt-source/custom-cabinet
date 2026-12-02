@@ -1,5 +1,5 @@
 import { safeSession } from './utils/safeStorage';
-import { lazy, Suspense, type ComponentType } from 'react';
+import { lazy, Suspense, useLayoutEffect, type ComponentType } from 'react';
 import { Routes, Route, Navigate, useLocation, useParams } from 'react-router';
 import { useAuthStore } from './store/auth';
 
@@ -274,6 +274,13 @@ function LegacySubscriptionRedirect() {
 }
 
 function App() {
+  const userSurface = !useLocation().pathname.startsWith('/admin');
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute('data-user-surfaces', userSurface);
+    return () => root.removeAttribute('data-user-surfaces');
+  }, [userSurface]);
+
   useAnalyticsCounters();
   // Pulls site-verification tokens (Antilopay apay-tag etc.) from the bot
   // backend and injects matching <meta> tags into document.head.

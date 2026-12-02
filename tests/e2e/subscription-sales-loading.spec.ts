@@ -130,6 +130,8 @@ for (const mode of ['renewal', 'classic', 'tariff']) {
       await expect(
         page.locator('[data-sales-context-loading], [data-renewal-conditions-loading]'),
       ).toHaveCount(0);
+      const pendingCard = page.locator('[data-period-options-loading] > div').first();
+      const pendingBounds = mode === 'tariff' ? null : await pendingCard.boundingBox();
       const capture = ['mobile-320', 'desktop-1280'].includes(info.project.name);
       if (capture)
         await page.screenshot({
@@ -138,6 +140,13 @@ for (const mode of ['renewal', 'classic', 'tariff']) {
         });
       options.release();
       await expect(contentFor(page, mode)).toBeVisible();
+      if (mode !== 'tariff') {
+        const readyBounds = await page.locator('button.period-option').first().boundingBox();
+        if (!pendingBounds || !readyBounds) throw new Error('Expected both period layouts');
+        for (const edge of ['x', 'y', 'width', 'height'] as const) {
+          expect(Math.abs(pendingBounds[edge] - readyBounds[edge]), edge).toBeLessThanOrEqual(1);
+        }
+      }
       const after = await title.boundingBox();
       if (!before || !after) throw new Error('The page header must remain visible');
       expect(Math.abs(before.y - after.y)).toBeLessThanOrEqual(1);
@@ -183,7 +192,7 @@ test('renewal goes from a neutral period placeholder to a known empty choice', a
   });
   await page.goto(pathFor('renewal'), { waitUntil: 'domcontentloaded' });
   const periods = page.locator('[data-period-options-loading]');
-  await expect(periods.locator(':scope > div')).toHaveCount(1);
+  await expect(periods.locator(':scope > div')).toHaveCount(6);
   options.release();
   await expect(periods).toHaveCount(0);
 });
@@ -321,7 +330,7 @@ test('renewal keeps the initial skeleton geometry while options arrive before pa
     const maxFrameChange = Math.max(
       ...heights.slice(1).map((height, index) => Math.abs(height - heights[index])),
     );
-    expect(heights.at(-1)).toBeGreaterThan(heights[0]);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
     expect(maxFrameChange).toBeLessThan(35);
     expect(Math.max(...titles) - Math.min(...titles)).toBeLessThanOrEqual(1);
     console.log('Renewal frame heights:', heights[0], heights.at(-1), maxFrameChange);
@@ -413,7 +422,7 @@ for (const mode of ['classic', 'tariff']) {
       const maxFrameChange = Math.max(
         ...heights.slice(1).map((height, index) => Math.abs(height - heights[index])),
       );
-      expect((heights.at(-1) ?? 0) - heights[0]).toBeGreaterThan(100);
+      if (classic) expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(2);
       expect(Math.max(...titles) - Math.min(...titles)).toBeLessThanOrEqual(1);
       console.log('Purchase frame heights:', mode, heights[0], heights.at(-1), maxFrameChange);
       expect(maxFrameChange).toBeLessThan(35);

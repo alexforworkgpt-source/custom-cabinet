@@ -156,6 +156,8 @@ export default {
         '2xs': ['0.625rem', { lineHeight: '0.875rem' }],
       },
       boxShadow: {
+        surface: 'var(--shadow-surface)',
+        'mobile-nav': 'var(--shadow-mobile-nav)',
         glow: '0 0 20px rgba(var(--color-accent-500), 0.15)',
         'glow-lg': '0 0 40px rgba(var(--color-accent-500), 0.2)',
         soft: '0 2px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -4px rgba(0, 0, 0, 0.2)',

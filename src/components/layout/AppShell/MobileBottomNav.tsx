@@ -12,6 +12,9 @@ import { isMobileNavItemActive } from './mobileNavRoutes';
 
 type NavIcon = React.ComponentType<{ className?: string }>;
 
+const itemLayout =
+  'flex min-w-0 flex-1 flex-col items-center justify-center rounded-full px-0.5 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-400';
+
 const ICONS: Record<MobileNavKey, NavIcon> = {
   dashboard: HomeIcon,
   tariffs: TariffsIcon,
@@ -51,18 +54,15 @@ export function MobileBottomNav({
   return (
     <nav
       className={cn(
-        'fixed z-50 transition-all duration-200 lg:hidden',
-        'bg-dark-900/95 backdrop-blur-linear',
-        'border border-dark-700/30',
+        'mobile-bottom-nav fixed z-50 rounded-full p-2 transition-all duration-200 lg:hidden',
+        'bg-dark-900',
+        'border border-dark-700/30 shadow-mobile-nav',
         isKeyboardOpen || isMenuOpen ? HIDDEN_UNDER_KEYBOARD : 'opacity-100',
       )}
       style={{
         bottom: 'var(--mobile-nav-offset)',
         left: 'max(16px, env(safe-area-inset-left, 0px))',
         right: 'max(16px, env(safe-area-inset-right, 0px))',
-        borderRadius: 'var(--bento-radius, 24px)',
-        padding: '8px 4px',
-        boxShadow: '0 4px 30px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.05) inset',
       }}
     >
       <div className="flex justify-around">
@@ -74,7 +74,7 @@ export function MobileBottomNav({
                 key={item.key}
                 disabled={item.pending}
                 onClick={item.onRetry}
-                className="flex min-w-[56px] flex-1 flex-col items-center justify-center px-3 py-2.5 text-xs text-dark-400"
+                className={cn(itemLayout, 'text-xs text-dark-400')}
                 aria-busy={item.pending}
               >
                 <Icon className="mb-1 h-5 w-5" />
@@ -88,14 +88,15 @@ export function MobileBottomNav({
               onClick={handleNavClick}
               aria-current={isActive(item) ? 'page' : undefined}
               className={cn(
-                'relative flex min-w-[56px] flex-1 shrink-0 flex-col items-center justify-center rounded-2xl px-3 py-2.5 transition-all duration-200',
+                itemLayout,
+                'relative transition-colors duration-200',
                 isActive(item) ? 'text-accent-400' : 'text-dark-400 hover:text-dark-200',
               )}
             >
               {isActive(item) && (
                 <motion.div
                   layoutId="bottom-nav-active"
-                  className="absolute inset-0 rounded-2xl bg-accent-500/15"
+                  className="absolute inset-0 rounded-full bg-accent-500/15"
                   transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                 />
               )}

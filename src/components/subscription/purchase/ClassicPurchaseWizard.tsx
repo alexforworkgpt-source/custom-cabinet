@@ -358,9 +358,9 @@ export function ClassicPurchaseWizard({
                     aria-pressed={selectedTraffic === option.value}
                     onClick={() => setSelectedTraffic(option.value)}
                     disabled={!option.is_available}
-                    className={`bento-card-hover animate-none relative p-4 text-center transition-all ${
+                    className={`bento-card-hover animate-none relative p-4 text-center transition-all light:border-2 ${
                       selectedTraffic === option.value
-                        ? 'bento-card-glow border-accent-500 light:!border-accent-500 light:border-2'
+                        ? 'bento-card-glow border-accent-500 light:!border-accent-500'
                         : ''
                     } ${!option.is_available ? 'cursor-not-allowed opacity-50' : ''}`}
                   >

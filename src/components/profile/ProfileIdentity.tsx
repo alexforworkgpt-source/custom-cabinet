@@ -33,6 +33,7 @@ export function ProfileIdentity({ user, avatar, groupName }: Props) {
     .map((part) => Array.from(part)[0])
     .join('')
     .toLocaleUpperCase(uiLocale());
+  const name = displayName(user) || t('profile.accountInfo');
   return (
     <div className="cabinet-page-hero cabinet-page-hero--profile flex items-center gap-3">
       <span
@@ -64,11 +65,13 @@ export function ProfileIdentity({ user, avatar, groupName }: Props) {
           ))}
       </span>
       <div className="min-w-0 flex-1">
-        <h2 className="break-words text-lg font-semibold leading-snug [overflow-wrap:anywhere]">
-          {displayName(user) || t('profile.accountInfo')}
+        <h2 className="truncate text-lg font-semibold leading-snug" title={name}>
+          {name}
         </h2>
         {user?.username && (
-          <p className="mt-1 break-all text-sm text-[#c6dff8]">@{user.username}</p>
+          <p className="mt-1 truncate text-sm text-[#c6dff8]" title={`@${user.username}`}>
+            @{user.username}
+          </p>
         )}
         {groupName && (
           <Link

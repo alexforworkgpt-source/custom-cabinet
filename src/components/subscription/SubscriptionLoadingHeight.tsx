@@ -10,11 +10,13 @@ export function SubscriptionLoadingHeight({
   stage,
   smooth,
   overview,
+  animateReady = true,
   children,
 }: {
   stage: SubscriptionLoadingStage;
   smooth: boolean;
   overview?: boolean;
+  animateReady?: boolean;
   children: ReactNode;
 }) {
   const skeleton = overview && stage !== 'ready';
@@ -98,10 +100,12 @@ export function SubscriptionLoadingHeight({
         className={cn('flow-root', coverOverview && 'invisible')}
         aria-hidden={skeleton || undefined}
       >
-        {stage === 'ready' && children ? (
+        {stage === 'ready' && children && animateReady ? (
           <motion.div className="space-y-4" variants={fadeIn}>
             {children}
           </motion.div>
+        ) : stage === 'ready' && children ? (
+          <div className="space-y-4">{children}</div>
         ) : (
           children
         )}
