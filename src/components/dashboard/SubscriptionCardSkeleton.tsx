@@ -60,7 +60,12 @@ export default function SubscriptionCardSkeleton({
               </p>
               <Skeleton className="absolute inset-0 h-full w-full" />
             </div>
-            {scenario && scenario !== 'disabled' && <Skeleton className="h-4 w-24 max-w-full" />}
+            {scenario && scenario !== 'disabled' && (
+              <div className="flex flex-col items-start">
+                {scenario !== 'paused' && <Skeleton className="h-4 w-16 max-w-full sm:hidden" />}
+                <Skeleton className="h-4 w-24 max-w-full" />
+              </div>
+            )}
           </div>
           <div className="subscription-hero-details" aria-hidden="true">
             {limited && (

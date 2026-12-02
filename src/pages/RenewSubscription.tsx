@@ -233,6 +233,7 @@ export default function RenewSubscription() {
       <SubscriptionLoadingHeight
         stage={loading && !failedQuery && !dailyResume ? 'pending' : 'ready'}
         smooth={!reducedMotion}
+        animateReady={false}
       >
         {dailyResume && subscription ? (
           <motion.div variants={fadeIn}>
@@ -289,48 +290,46 @@ export default function RenewSubscription() {
                 {t('subscription.switchTariff.title')}
               </Link>
             )}
-            <motion.div variants={fadeIn}>
-              <RenewalSummary
-                projectedEndDate={projectedEndDate}
-                option={selectedOption}
-                balanceKopeks={balanceKopeks}
-                isClassic={isClassic}
-                disabled={
-                  !ready || Boolean(retryConfirmation) || (usesRenewalOperation && !validTarget)
-                }
-                pending={renewMutation.isPending}
-                onSubmit={handleRenew}
-              >
-                {selectionReset && (
-                  <p role="status" className="text-sm text-dark-400">
-                    {t('subscription.renewSelectionReset')}
-                  </p>
-                )}
-                <RenewalOptions
-                  options={optionsQuery.data ?? []}
-                  selectedPeriod={selectedPeriod}
-                  disabled={!ready || renewMutation.isPending || Boolean(retryConfirmation)}
-                  onSelect={(period) => {
-                    selectPeriod(period);
-                    setError(null);
-                    impact('light');
-                  }}
-                />
-                {missingAmount && !isClassic && !retryConfirmation && (
-                  <InsufficientBalancePrompt missingAmountKopeks={Number(missingAmount)} compact />
-                )}
-                {error && (!missingAmount || retryConfirmation) && (
-                  <p role="alert" className="rounded-xl bg-error-400/10 p-3 text-sm text-error-400">
-                    {error}
-                  </p>
-                )}
-                {retryConfirmation && (
-                  <button type="button" className="btn-secondary" onClick={retryRenewal}>
-                    {t('common.retry')}
-                  </button>
-                )}
-              </RenewalSummary>
-            </motion.div>
+            <RenewalSummary
+              projectedEndDate={projectedEndDate}
+              option={selectedOption}
+              balanceKopeks={balanceKopeks}
+              isClassic={isClassic}
+              disabled={
+                !ready || Boolean(retryConfirmation) || (usesRenewalOperation && !validTarget)
+              }
+              pending={renewMutation.isPending}
+              onSubmit={handleRenew}
+            >
+              {selectionReset && (
+                <p role="status" className="text-sm text-dark-400">
+                  {t('subscription.renewSelectionReset')}
+                </p>
+              )}
+              <RenewalOptions
+                options={optionsQuery.data ?? []}
+                selectedPeriod={selectedPeriod}
+                disabled={!ready || renewMutation.isPending || Boolean(retryConfirmation)}
+                onSelect={(period) => {
+                  selectPeriod(period);
+                  setError(null);
+                  impact('light');
+                }}
+              />
+              {missingAmount && !isClassic && !retryConfirmation && (
+                <InsufficientBalancePrompt missingAmountKopeks={Number(missingAmount)} compact />
+              )}
+              {error && (!missingAmount || retryConfirmation) && (
+                <p role="alert" className="rounded-xl bg-error-400/10 p-3 text-sm text-error-400">
+                  {error}
+                </p>
+              )}
+              {retryConfirmation && (
+                <button type="button" className="btn-secondary" onClick={retryRenewal}>
+                  {t('common.retry')}
+                </button>
+              )}
+            </RenewalSummary>
           </>
         )}
       </SubscriptionLoadingHeight>

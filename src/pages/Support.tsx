@@ -375,7 +375,7 @@ export default function Support() {
       }}
     >
       <PlusIcon />
-      <span className="ml-2">{t('support.newTicket')}</span>
+      <span>{t('support.newTicket')}</span>
     </Button>
   );
 
@@ -449,7 +449,7 @@ export default function Support() {
                       setFormError(null);
                       clearReplyAttachments();
                     }}
-                    className={`w-full rounded-bento border p-4 text-left transition-all ${
+                    className={`w-full rounded-xl border p-4 text-left transition-all ${
                       selectedTicket?.id === ticket.id
                         ? 'border-accent-500 bg-accent-500/10'
                         : 'border-dark-700/50 bg-dark-800/30 hover:border-dark-600'

@@ -68,6 +68,7 @@ async function prepareSubscription(page: Page, subscription = activeSubscription
         is_unlimited: false,
       },
       '/api/cabinet/subscription/purchase-options': purchaseOptions,
+      '/api/cabinet/subscription/renewal-options': [],
       '/api/cabinet/subscription/platega-recurrent': { status: 'none' },
       '/api/cabinet/subscription/lava-recurrent': { status: 'none' },
       '/api/cabinet/subscription/devices/price': {
@@ -177,8 +178,15 @@ for (const scenario of [
       expect(dateBox.y).toBeGreaterThanOrEqual(tariffBox.y + tariffBox.height - 1);
     }
 
-    await expect(page.getByRole('button', { name: 'Manage Subscription' })).toBeVisible();
     await expectNoHorizontalOverflow(page);
+    const manage = page.getByRole('button', { name: 'Manage Subscription' });
+    if (scenario.name === 'expired') {
+      await expect(manage).toHaveCount(0);
+      await page.getByRole('button', { name: 'Quick Renew' }).click();
+      await expect(page).toHaveURL('/subscriptions/1/renew');
+    } else {
+      await expect(manage).toBeVisible();
+    }
     expect([...unexpectedApiRequests]).toEqual([]);
   });
 }

@@ -225,7 +225,7 @@ export default function SubscriptionCardExpired({
         title={t(dashboardSubscriptionScenarioTitle[scenario])}
         summary={
           scenario !== 'disabled' && (
-            <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs">
+            <p className="flex flex-col items-start text-xs sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-1.5">
               {dateLabel && <span>{dateLabel}</span>}
               <time dateTime={subscription.end_date} className="font-semibold text-champagne-50">
                 {dateLabel ? formattedDate : t('dashboard.validUntil', { date: formattedDate })}

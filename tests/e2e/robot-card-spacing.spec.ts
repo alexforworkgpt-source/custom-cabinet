@@ -296,7 +296,14 @@ for (const { path, firstBlock, trial } of [
     await clearEntrances(page);
     await control.click();
     await expect(page).toHaveURL(path);
-    await expectFadeEntrance(page, 'commerce');
+    if (path === '/gift') {
+      await expectFadeEntrance(page, 'commerce');
+    } else {
+      await expect
+        .poll(() => page.evaluate(() => window.entranceFrames.commerce?.length ?? 0))
+        .toBeGreaterThan(5);
+      await expectStationary(page, ['commerce']);
+    }
     await assertTop('heading', title.y);
     await assertTop('commerce', title.y + title.height + 24);
     await expectHeadingGap(page, path, 'main h1', firstBlock);

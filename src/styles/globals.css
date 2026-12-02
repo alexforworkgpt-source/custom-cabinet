@@ -154,11 +154,23 @@
     --mobile-nav-clearance: calc(var(--mobile-nav-height) + var(--mobile-nav-offset) + 12px);
   }
 
+  /* Restore the dark branding shades inside the floating navigation on light pages. */
+  .light .mobile-bottom-nav {
+    --color-dark-900: var(--color-nav-surface, 23, 23, 23);
+    --color-dark-700: var(--color-nav-border, 64, 64, 64);
+    --color-dark-400: var(--color-nav-muted, 163, 163, 163);
+    --color-dark-200: var(--color-nav-hover, 229, 229, 229);
+    --color-accent-400: var(--color-nav-active, 96, 165, 250);
+  }
+
   [data-mobile-nav="off"] {
     --mobile-nav-clearance: var(--mobile-nav-offset);
   }
 
   :root {
+    --shadow-surface-light: inset 0 1px 0 rgba(0, 0, 0, 0.03);
+    --shadow-surface: 0 12px 28px -24px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --shadow-mobile-nav: 0 4px 30px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
     /* Unified Card System */
     --bento-radius: 16px;
     --bento-radius-lg: 20px;
@@ -356,6 +368,10 @@
   .dark {
     color-scheme: dark;
   }
+  .light[data-user-surfaces] {
+    --shadow-surface: var(--shadow-surface-light);
+  }
+
   .light {
     color-scheme: light;
   }
@@ -466,9 +482,7 @@ img.twemoji {
     border-radius: var(--bento-radius);
     padding: var(--bento-padding);
     /* Glass Border - Inset Highlight */
-    box-shadow:
-      0 12px 28px -24px rgba(0, 0, 0, 0.9),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+    box-shadow: var(--shadow-surface);
     /* Stagger animation support */
     animation: bentoFadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
     animation-delay: calc(var(--stagger, 0) * 50ms);
@@ -568,7 +582,7 @@ img.twemoji {
   .light .bento-card {
     @apply border-champagne-300/80 bg-champagne-100/95 shadow-sm;
     /* Light Theme Glass Border */
-    box-shadow: inset 0 1px 0 0 rgba(0, 0, 0, 0.03);
+    box-shadow: var(--shadow-surface-light);
   }
 
   @media (min-width: 1024px) {
@@ -606,9 +620,7 @@ img.twemoji {
   .card {
     @apply border border-dark-700/65 bg-dark-900/95 p-5 transition-colors duration-200 sm:p-6;
     border-radius: var(--bento-radius);
-    box-shadow:
-      0 12px 28px -24px rgba(0, 0, 0, 0.9),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+    box-shadow: var(--shadow-surface);
   }
 
   @media (min-width: 1024px) {
@@ -796,7 +808,7 @@ img.twemoji {
   .light .card {
     @apply border-champagne-300/80 bg-champagne-100/95 p-5 shadow-sm sm:p-6;
     border-radius: var(--bento-radius);
-    box-shadow: inset 0 1px 0 0 rgba(0, 0, 0, 0.03);
+    box-shadow: var(--shadow-surface-light);
   }
 
   @media (min-width: 1024px) {

@@ -83,6 +83,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(selected).toHaveCSS('border-top-color', selectedBorder);
       await expect(selected).toHaveCSS('border-top-width', theme === 'light' ? '2px' : '1px');
       await expect(other).not.toHaveCSS('border-top-color', selectedBorder);
+      await expect(other).toHaveCSS('border-top-width', theme === 'light' ? '2px' : '1px');
       await expect(selected).toHaveAttribute('aria-pressed', 'true');
       await expect(other).toHaveAttribute('aria-pressed', 'false');
       if (theme === 'light') {

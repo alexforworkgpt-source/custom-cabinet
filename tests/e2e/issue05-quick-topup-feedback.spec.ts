@@ -87,3 +87,53 @@ test('shows pending feedback, blocks repeats, and recovers without a real paymen
   await expect(page).toHaveURL(/\/balance\/top-up\/test-card/);
   expect([...unexpectedApiRequests]).toEqual([]);
 });
+
+test('keeps the amount and method borders stable during keyboard selection', async ({ page }) => {
+  await prepareAuthenticatedPage(page, {
+    responses: {
+      '/api/cabinet/balance/payment-methods': [
+        {
+          ...paymentMethod,
+          options: [
+            { id: 'bank', name: 'Bank transfer' },
+            { id: 'card', name: 'Payment card' },
+          ],
+        },
+      ],
+    },
+  });
+  await page.goto('/balance/top-up/test-card?amount=300');
+  const card = page.getByRole('button', { name: 'Payment card' });
+  await expect(card).toHaveAttribute('aria-pressed', 'false');
+  await expect(card).toHaveCSS('border-top-width', '1px');
+  await card.focus();
+  await card.press('Enter');
+  await expect(card).toHaveAttribute('aria-pressed', 'true');
+  await expect(card).toHaveCSS('border-top-width', '1px');
+
+  const input = page.getByLabel('Enter amount');
+  const frame = input.locator('..');
+  await expect(frame).toHaveCSS('border-top-width', '1px');
+  // The page entrance animates the viewport coordinates of the whole form.
+  // Compare layout boxes in the frame's coordinate system across focus.
+  const geometry = () =>
+    input.evaluate((element) => {
+      if (!(element instanceof HTMLInputElement) || !element.parentElement) {
+        throw new Error('Missing amount input or frame');
+      }
+      const frame = element.parentElement;
+      return {
+        x: element.offsetLeft + frame.clientLeft,
+        y: element.offsetTop + frame.clientTop,
+        width: element.offsetWidth,
+        height: element.offsetHeight,
+        frameWidth: frame.offsetWidth,
+        frameHeight: frame.offsetHeight,
+      };
+    });
+  const before = await geometry();
+  await input.focus();
+  await expect(input).toBeFocused();
+  await expect(frame).toHaveCSS('border-top-width', '1px');
+  expect(await geometry()).toEqual(before);
+});
