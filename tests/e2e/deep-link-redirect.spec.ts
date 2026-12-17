@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { prepareAuthenticatedPage } from './cabinetTestHarness';
 
 const link = 'happ://crypt4/demo+abc%2Fdef==?a=1&b=2';
-const encoded = encodeURIComponent(link).replace('%2B', '+');
+const encoded = encodeURIComponent(link).replaceAll('%2B', '+');
 
 test('connect offers an immediate launch in the destination card and keeps the original address', async ({
   page,
@@ -33,7 +33,7 @@ test('add copies sub immediately, otherwise preserving the full deep link includ
   const sub = 'https://example.test/abc+def?a=1&b=2';
   for (const value of [sub, '']) {
     await page.goto(
-      `/add?deeplink=${encoded}${value ? `&sub=${encodeURIComponent(value).replace('%2B', '+')}` : ''}`,
+      `/add?deeplink=${encoded}${value ? `&sub=${encodeURIComponent(value).replaceAll('%2B', '+')}` : ''}`,
     );
     const copy = page.getByRole('button', { name: 'Скопировать ссылку', exact: true });
     await expect(copy).toBeVisible({ timeout: 3000 });

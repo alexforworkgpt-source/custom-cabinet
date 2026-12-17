@@ -2,8 +2,8 @@
   "schema_version": 1,
   "cabinet": {
     "tag": "cabinet-v2026.12.17",
-    "sha": "b3d490c86b5b458e7af44702099bc340f158e451",
-    "tree_sha": "24688bfb40ef3dd5ceb1602f64d04e015b7a07d3"
+    "sha": "0347d6b49118c886c438e3db378fc7cf6e1ef0ff",
+    "tree_sha": "f68af4b0f1e33d15ed264a413effa1d78ca4d116"
   },
   "upstream": {
     "repository": "https://github.com/BEDOLAGA-DEV/bedolaga-cabinet.git",
@@ -14,7 +14,7 @@
     "repository": "https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot.git",
     "sha": "64beb370e6d69b23d3b651f91033f3b72e9e1f56",
     "backend_contract": "1",
-    "compatibility_evidence": "https://github.com/alexforworkgpt-source/custom-cabinet/blob/b3d490c86b5b458e7af44702099bc340f158e451/COMPATIBILITY.md"
+    "compatibility_evidence": "https://github.com/alexforworkgpt-source/custom-cabinet/blob/0347d6b49118c886c438e3db378fc7cf6e1ef0ff/COMPATIBILITY.md"
   },
   "changes": [
     "Show the paid traffic allowance during a trial, separate included traffic from paid options and keep the order summary consistent with the quote.",
