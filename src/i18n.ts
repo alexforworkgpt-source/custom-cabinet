@@ -56,8 +56,6 @@ const i18nInitialization = i18n
     react: {
       useSuspense: false,
     },
-
-    showSupportNotice: false,
   });
 
 // Сколько ждать словари, прежде чем рисовать без них. Белый экран хуже
