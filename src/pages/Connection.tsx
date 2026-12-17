@@ -246,6 +246,10 @@ export default function Connection({ search }: { search: string }) {
   return (
     <InstallationGuide
       searchParams={searchParams}
+      otherDeviceLink={{
+        url: qrConnectionUrl ?? null,
+        hidden: Boolean(appConfig.hideLink || connectionLink?.hide_link),
+      }}
       appConfig={selectedConfig ?? appConfig}
       mirrorSelector={<MirrorSelector selection={mirror} />}
       onOpenDeepLink={openDeepLink}

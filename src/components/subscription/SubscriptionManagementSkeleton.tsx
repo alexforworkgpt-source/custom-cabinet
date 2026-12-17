@@ -82,7 +82,6 @@ export function SubscriptionManagementLayout({
           <div className="mt-2 space-y-2 sm:mt-3 sm:space-y-3">
             <Skeleton variant="card" animate={false} className="h-16 rounded-xl sm:h-[82px]" />
             <Skeleton variant="card" animate={false} className="h-16 rounded-xl sm:h-[82px]" />
-            <Skeleton variant="card" animate={false} className="h-16 rounded-xl" />
           </div>
         </div>
       )}
@@ -154,17 +153,6 @@ export function SubscriptionAddonsSkeleton({
             </SkeletonSurface>
           </div>
         ))}
-        <div data-subscription-addon-placeholder>
-          <SkeletonSurface>
-            <div className="flex items-center justify-between gap-3 rounded-xl border p-3">
-              <div>
-                <div className="text-sm font-medium">{t('subscription.revoke.button')}</div>
-                <div className="mt-0.5 text-xs">{t('subscription.revoke.description')}</div>
-              </div>
-              <span className="h-5 w-5 shrink-0" />
-            </div>
-          </SkeletonSurface>
-        </div>
       </div>
     </div>
   );

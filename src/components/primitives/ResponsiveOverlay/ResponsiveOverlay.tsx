@@ -11,6 +11,7 @@ interface ResponsiveOverlayProps {
   children: ReactNode;
   restoreFocusTo?: HTMLElement | null;
   centerHeader?: boolean;
+  compactHeader?: boolean;
   showCloseButton?: boolean;
   fullscreen?: boolean;
   stationary?: boolean;
@@ -41,6 +42,7 @@ export function ResponsiveOverlay({
   children,
   restoreFocusTo,
   centerHeader = false,
+  compactHeader = false,
   showCloseButton = true,
   fullscreen = false,
   stationary = false,
@@ -71,15 +73,25 @@ export function ResponsiveOverlay({
           className={cn(
             'max-h-[90vh] max-w-4xl p-5 sm:p-6',
             panelClassName,
+            compactHeader && 'flex flex-col gap-1 overflow-hidden',
             fullscreen &&
               'flex h-dvh max-h-dvh max-w-none flex-col overflow-hidden rounded-none border-0 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]',
           )}
         >
           <DialogHeader className={centerHeader ? 'px-10 text-center sm:text-center' : 'pr-10'}>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
+            <DialogDescription className={compactHeader ? 'sr-only' : undefined}>
+              {description}
+            </DialogDescription>
           </DialogHeader>
-          <div className={cn('min-w-0', fullscreen && 'min-h-0 flex-1', contentClassName)}>
+          <div
+            className={cn(
+              'min-w-0',
+              fullscreen && 'min-h-0 flex-1',
+              compactHeader && 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+              contentClassName,
+            )}
+          >
             {children}
           </div>
         </DialogContent>
@@ -99,14 +111,24 @@ export function ResponsiveOverlay({
         showDragHandle={!fullscreen}
         showCloseButton={showCloseButton}
         enableDragToClose={false}
-        fullHeight={fullscreen}
+        fullHeight={fullscreen || compactHeader}
+        bodyClassName={compactHeader ? 'flex min-h-0 flex-col overflow-hidden pb-2' : undefined}
         stationary={stationary}
       >
         <SheetHeader className={centerHeader ? 'px-10 text-center sm:text-center' : 'pr-10'}>
           <SheetTitle>{title}</SheetTitle>
-          <SheetDescription>{description}</SheetDescription>
+          <SheetDescription className={compactHeader ? 'sr-only' : undefined}>
+            {description}
+          </SheetDescription>
         </SheetHeader>
-        <div className={cn('min-w-0 pt-4', fullscreen && 'min-h-0 flex-1', contentClassName)}>
+        <div
+          className={cn(
+            'min-w-0 pt-4',
+            fullscreen && 'min-h-0 flex-1',
+            compactHeader && 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+            contentClassName,
+          )}
+        >
           {children}
         </div>
       </SheetContent>

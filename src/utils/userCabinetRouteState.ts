@@ -81,6 +81,11 @@ export function getDirectConnectionBackPath(search: string): string | null {
   } else if (step === 'application') {
     params.set('step', 'platform');
     params.delete('app');
+  } else if (params.get('target') === 'other') {
+    params.delete('target');
+    params.delete('step');
+    params.delete('platform');
+    params.delete('app');
   } else {
     return null;
   }

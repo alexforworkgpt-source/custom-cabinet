@@ -66,6 +66,7 @@ export default function Dashboard() {
   const { subscriptionId: routeSubscriptionId } = useParams<{ subscriptionId: string }>();
   const [searchParams] = useSearchParams();
   const routeState = getUserCabinetRouteState(location.pathname, location.search);
+  const otherDevice = routeState.overlay === 'connection' && searchParams.get('target') === 'other';
   const user = useAuthStore((state) => state.user);
   const refreshUser = useAuthStore((state) => state.refreshUser);
   const queryClient = useQueryClient();
@@ -780,14 +781,17 @@ export default function Dashboard() {
         description={overlayDescription}
         restoreFocusTo={overlayTriggerRef.current}
         stationary
+        compactHeader={otherDevice}
         panelClassName={
-          routeState.overlay === 'balance' ||
-          routeState.overlay === 'topup' ||
-          routeState.overlay === 'connection'
-            ? 'h-[min(36rem,85dvh)] content-start'
-            : undefined
+          otherDevice
+            ? 'h-[min(40rem,92dvh)]'
+            : routeState.overlay === 'balance' ||
+                routeState.overlay === 'topup' ||
+                routeState.overlay === 'connection'
+              ? 'h-[min(36rem,85dvh)] content-start'
+              : undefined
         }
-        contentClassName="pt-6 md:pt-2"
+        contentClassName={otherDevice ? 'pt-1' : 'pt-6 md:pt-2'}
         centerHeader={
           routeState.overlay === 'connection' ||
           routeState.overlay === 'devices' ||

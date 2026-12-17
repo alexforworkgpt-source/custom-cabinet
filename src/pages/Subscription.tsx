@@ -36,12 +36,10 @@ import {
   KeyIcon,
   TrashIcon,
   ChevronRightIcon,
-  ArrowPathIcon,
   ClockIcon,
   WarningIcon,
 } from '../components/icons';
 import { useHaptic, usePlatform } from '../platform';
-import { getErrorMessage } from '../utils/subscriptionHelpers';
 import { openPaymentUrl } from '../utils/openPaymentUrl';
 import { useToast } from '../components/Toast';
 import {
@@ -278,8 +276,6 @@ export default function Subscription({
   // Traffic refresh state
   const [trafficRefreshCooldown, setTrafficRefreshCooldown] = useState(0);
 
-  // Revoke (reissue) cooldown state
-  const [revokeCooldown, setRevokeCooldown] = useState(0);
   const [trafficRefresh, setTrafficRefresh] = useState<{
     id: number | undefined;
     data: Awaited<ReturnType<typeof subscriptionApi.refreshTraffic>>;
@@ -645,47 +641,6 @@ export default function Subscription({
     return () => clearInterval(timer);
   }, [trafficRefreshCooldown]);
 
-  // Initialize revoke cooldown from localStorage on mount
-  useEffect(() => {
-    const ts = safeLocal.getItem(`revoke_ts_${subscriptionId ?? 'default'}`);
-    if (ts) {
-      const elapsed = Math.floor((Date.now() - parseInt(ts, 10)) / 1000);
-      const remaining = Math.max(0, 900 - elapsed);
-      setRevokeCooldown(remaining);
-    }
-  }, [subscriptionId]);
-
-  // Countdown timer for revoke cooldown
-  useEffect(() => {
-    if (revokeCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setRevokeCooldown((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [revokeCooldown]);
-
-  // Revoke (reissue) subscription mutation
-  const revokeMutation = useMutation({
-    mutationFn: () => subscriptionApi.revokeSubscription(subscriptionId),
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['subscription'] });
-      queryClient.invalidateQueries({ queryKey: ['connection-link', subscriptionId] });
-      queryClient.invalidateQueries({ queryKey: ['appConfig', subscriptionId] });
-      queryClient.invalidateQueries({ queryKey: ['connection-link', undefined] });
-      queryClient.invalidateQueries({ queryKey: ['appConfig', undefined] });
-      queryClient.invalidateQueries({ queryKey: ['subscriptions-list'] });
-      // Remnawave resets device HWIDs on revoke — make sure the cabinet
-      // re-reads the now-empty device list instead of showing the stale cache.
-      queryClient.invalidateQueries({ queryKey: ['devices', subscriptionId] });
-      haptic.notification(result.devices_reset === false ? 'warning' : 'success');
-      safeLocal.setItem(`revoke_ts_${subscriptionId ?? 'default'}`, Date.now().toString());
-      setRevokeCooldown(900);
-    },
-    onError: () => {
-      haptic.notification('error');
-    },
-  });
-
   // Auto-refresh traffic on mount (with 30s caching)
   useEffect(() => {
     if (embedded) return;
@@ -709,16 +664,6 @@ export default function Subscription({
     refreshTrafficMutation.mutate(subscriptionId);
   }, [embedded, subscription, refreshTrafficMutation, subscriptionId]);
 
-  const handleRevoke = async () => {
-    const confirmed = await destructiveConfirm(
-      t('subscription.revoke.warning'),
-      t('subscription.revoke.confirmBtn'),
-      t('subscription.revoke.title'),
-    );
-    if (!confirmed) return;
-    revokeMutation.mutate();
-  };
-
   const purchasedTraffic = subscription?.traffic_purchases?.length ? (
     <PurchasedTrafficSummary
       purchases={subscription.traffic_purchases}
@@ -734,9 +679,6 @@ export default function Subscription({
           (sbpUiStateValue !== 'hidden' || lavaUiStateValue !== 'hidden' || casheraEnabled))),
   );
 
-  const showAdditionalOptions = Boolean(
-    subscription && (subscription.is_active || subscription.is_limited) && !subscription.is_trial,
-  );
   const showAddons = subscription ? showsAddonOptions(subscription) : false;
   const showTrafficAddon = Boolean(showAddons && subscription && subscription.traffic_limit_gb > 0);
   const showDaily = subscription?.is_daily && !subscription.is_trial;
@@ -763,7 +705,11 @@ export default function Subscription({
   const renderAutopay = (measuring = false) =>
     subscription &&
     showAutopay && (
-      <Card size="sm" className="p-2 sm:p-3" data-subscription-autopay={!measuring || undefined}>
+      <Card
+        size="sm"
+        className="p-[8px] [container-type:inline-size] sm:p-3"
+        data-subscription-autopay={!measuring || undefined}
+      >
         <SubscriptionAutopayToggle
           compactOnMobile
           enabled={subscription.autopay_enabled}
@@ -862,7 +808,7 @@ export default function Subscription({
                 </div>
               )}
               {showDelete && <Skeleton variant="card" animate={false} className="h-[50px]" />}
-              {showAdditionalOptions && (
+              {showAddons && (
                 <SubscriptionAddonsSkeleton
                   subscription={knownSubscription}
                   showDevices={showAddons}
@@ -1636,7 +1582,7 @@ export default function Subscription({
       )}
 
       {/* Available secondary actions are always visible; individual forms remain explicit. */}
-      {subscription && showAdditionalOptions && (
+      {subscription && showAddons && (
         <PageEntranceItem
           variants={embedded && activeUnlimited ? fadeIn : undefined}
           ref={additionalOptionsSectionRef}
@@ -1654,119 +1600,78 @@ export default function Subscription({
 
           <div id="subscription-additional-options-panel">
             <div className={embedded ? 'mt-2 space-y-2 sm:mt-3 sm:space-y-3' : 'mt-3 space-y-3'}>
-              {showAddons && (
-                <>
-                  <DeviceTopupSheet
-                    compactOnMobile={embedded}
-                    open={showDeviceTopup}
-                    onOpen={() => {
-                      setShowDeviceTopup(true);
-                      setShowDeviceReduction(false);
-                      setShowTrafficTopup(false);
-                      setShowServerManagement(false);
-                    }}
-                    onClose={() => setShowDeviceTopup(false)}
-                    subscription={subscription}
-                    subscriptionId={subscriptionId}
-                    devicesToAdd={devicesToAdd}
-                    onDevicesToAddChange={setDevicesToAdd}
-                    purchaseOptions={purchaseOptions}
-                    isDark={isDark}
-                  />
+              <DeviceTopupSheet
+                compactOnMobile={embedded}
+                open={showDeviceTopup}
+                onOpen={() => {
+                  setShowDeviceTopup(true);
+                  setShowDeviceReduction(false);
+                  setShowTrafficTopup(false);
+                  setShowServerManagement(false);
+                }}
+                onClose={() => setShowDeviceTopup(false)}
+                subscription={subscription}
+                subscriptionId={subscriptionId}
+                devicesToAdd={devicesToAdd}
+                onDevicesToAddChange={setDevicesToAdd}
+                purchaseOptions={purchaseOptions}
+                isDark={isDark}
+              />
 
-                  <DeviceReductionSheet
-                    compactOnMobile={embedded}
-                    open={showDeviceReduction}
-                    onOpen={() => {
-                      setShowDeviceTopup(false);
-                      setShowDeviceReduction(true);
-                      setShowTrafficTopup(false);
-                      setShowServerManagement(false);
-                    }}
-                    onClose={() => setShowDeviceReduction(false)}
-                    subscriptionPresent={!!subscription}
-                    subscriptionId={subscriptionId}
-                    targetDeviceLimit={targetDeviceLimit}
-                    onTargetDeviceLimitChange={setTargetDeviceLimit}
-                    isDark={isDark}
-                  />
+              <DeviceReductionSheet
+                compactOnMobile={embedded}
+                open={showDeviceReduction}
+                onOpen={() => {
+                  setShowDeviceTopup(false);
+                  setShowDeviceReduction(true);
+                  setShowTrafficTopup(false);
+                  setShowServerManagement(false);
+                }}
+                onClose={() => setShowDeviceReduction(false)}
+                subscriptionPresent={!!subscription}
+                subscriptionId={subscriptionId}
+                targetDeviceLimit={targetDeviceLimit}
+                onTargetDeviceLimitChange={setTargetDeviceLimit}
+                isDark={isDark}
+              />
 
-                  {showTrafficAddon && (
-                    <TrafficTopupSheet
-                      compactOnMobile={embedded}
-                      open={showTrafficTopup}
-                      onOpen={() => {
-                        setShowDeviceTopup(false);
-                        setShowDeviceReduction(false);
-                        setShowTrafficTopup(true);
-                        setShowServerManagement(false);
-                      }}
-                      onClose={() => setShowTrafficTopup(false)}
-                      subscription={subscription}
-                      subscriptionId={subscriptionId}
-                      selectedTrafficPackage={selectedTrafficPackage}
-                      onSelectedTrafficPackageChange={setSelectedTrafficPackage}
-                      purchaseOptions={purchaseOptions}
-                      isDark={isDark}
-                    />
-                  )}
-
-                  {SHOW_SERVER_MANAGEMENT_OPTION && !isTariffsMode && (
-                    <ServerManagementSheet
-                      open={showServerManagement}
-                      onOpen={() => {
-                        setShowDeviceTopup(false);
-                        setShowDeviceReduction(false);
-                        setShowTrafficTopup(false);
-                        setShowServerManagement(true);
-                      }}
-                      onClose={() => setShowServerManagement(false)}
-                      subscription={subscription}
-                      subscriptionId={subscriptionId}
-                      selectedServers={selectedServersToUpdate}
-                      onSelectedServersChange={setSelectedServersToUpdate}
-                      purchaseOptions={purchaseOptions}
-                      isDark={isDark}
-                    />
-                  )}
-                </>
+              {showTrafficAddon && (
+                <TrafficTopupSheet
+                  compactOnMobile={embedded}
+                  open={showTrafficTopup}
+                  onOpen={() => {
+                    setShowDeviceTopup(false);
+                    setShowDeviceReduction(false);
+                    setShowTrafficTopup(true);
+                    setShowServerManagement(false);
+                  }}
+                  onClose={() => setShowTrafficTopup(false)}
+                  subscription={subscription}
+                  subscriptionId={subscriptionId}
+                  selectedTrafficPackage={selectedTrafficPackage}
+                  onSelectedTrafficPackageChange={setSelectedTrafficPackage}
+                  purchaseOptions={purchaseOptions}
+                  isDark={isDark}
+                />
               )}
 
-              <button
-                onClick={handleRevoke}
-                disabled={revokeMutation.isPending || revokeCooldown > 0}
-                className="w-full rounded-xl border border-warning-500/30 bg-warning-500/10 p-3 text-left transition-colors hover:bg-warning-500/20 disabled:opacity-50"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-medium text-warning-400">
-                      {t('subscription.revoke.button')}
-                    </div>
-                    <div className="mt-0.5 text-xs text-dark-400">
-                      {revokeCooldown > 0
-                        ? t('subscription.revoke.cooldown', {
-                            minutes: Math.floor(revokeCooldown / 60),
-                            seconds: revokeCooldown % 60,
-                          })
-                        : t('subscription.revoke.description')}
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-warning-400">
-                    {revokeMutation.isPending ? (
-                      <div className="h-5 w-5 animate-spin rounded-full border-2 border-warning-400/30 border-t-amber-400" />
-                    ) : (
-                      <ArrowPathIcon className="h-5 w-5" />
-                    )}
-                  </div>
-                </div>
-              </button>
-              {revokeMutation.data?.devices_reset === false && (
-                <p role="status" className="text-sm text-warning-400">
-                  {t('subscription.revoke.partialWarning')}
-                </p>
-              )}
-              {revokeMutation.error && (
-                <p className="text-sm text-error-400">{getErrorMessage(revokeMutation.error)}</p>
+              {SHOW_SERVER_MANAGEMENT_OPTION && !isTariffsMode && (
+                <ServerManagementSheet
+                  open={showServerManagement}
+                  onOpen={() => {
+                    setShowDeviceTopup(false);
+                    setShowDeviceReduction(false);
+                    setShowTrafficTopup(false);
+                    setShowServerManagement(true);
+                  }}
+                  onClose={() => setShowServerManagement(false)}
+                  subscription={subscription}
+                  subscriptionId={subscriptionId}
+                  selectedServers={selectedServersToUpdate}
+                  onSelectedServersChange={setSelectedServersToUpdate}
+                  purchaseOptions={purchaseOptions}
+                  isDark={isDark}
+                />
               )}
             </div>
           </div>

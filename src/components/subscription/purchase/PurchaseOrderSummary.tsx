@@ -18,6 +18,7 @@ interface IconProps {
 
 interface PurchaseOrderSummaryProps {
   breakdown: { label: string; value: string }[];
+  traffic?: { label: string; value: string };
   details?: Partial<Record<BreakdownKind, string>>;
   totalLabel: string;
   totalValue: string;
@@ -40,6 +41,10 @@ function getBreakdownPresentation(label: string) {
   return match
     ? { kind: match[1], icon: match[2] }
     : { kind: 'other' as const, icon: DocumentIcon };
+}
+
+function normalizeVolume(text: string) {
+  return text.replace(/\s/g, '').toLowerCase();
 }
 
 function RowIcon({
@@ -65,6 +70,7 @@ function RowIcon({
 
 export function PurchaseOrderSummary({
   breakdown,
+  traffic,
   details,
   totalLabel,
   totalValue,
@@ -72,11 +78,23 @@ export function PurchaseOrderSummary({
   discountLabel,
   discountValue,
 }: PurchaseOrderSummaryProps) {
+  const trafficRow =
+    traffic && breakdown.find((item) => getBreakdownPresentation(item.label).kind === 'traffic');
+  const rows = traffic && !trafficRow ? [...breakdown, traffic] : breakdown;
+  // API labels can include the volume with either a regular or a non-breaking space.
+  const trafficDetail =
+    traffic &&
+    trafficRow &&
+    ![trafficRow.label, trafficRow.value].some((text) =>
+      normalizeVolume(text).includes(normalizeVolume(traffic.value)),
+    )
+      ? traffic.value
+      : undefined;
   return (
     <div data-order-summary className={summaryClasses}>
-      {breakdown.map((item, idx) => {
+      {rows.map((item, idx) => {
         const { kind, icon: Icon } = getBreakdownPresentation(item.label);
-        const detail = details?.[kind];
+        const detail = item === trafficRow ? trafficDetail : details?.[kind];
         return (
           <div
             key={`${item.label}-${idx}`}

@@ -1,39 +1,44 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
-import { brandingApi } from '../api/branding';
 import { copyToClipboard } from '../utils/clipboard';
-import { openAppScheme } from '../utils/openAppScheme';
-import {
-  CheckIcon,
-  CopyIcon,
-  ExclamationIcon,
-  ExternalLinkIcon,
-  LinkIcon,
-} from '@/components/icons';
+import { isIOS, openAppScheme } from '../utils/openAppScheme';
+import { CheckIcon, CopyIcon, ExclamationIcon, ExternalLinkIcon } from '@/components/icons';
 import { Card } from '@/components/data-display/Card';
 
 type Status = 'countdown' | 'fallback' | 'error';
 
 // App schemes configuration - same as miniapp
 const appSchemes = [
-  { scheme: 'happ://', icon: 'H', name: 'Happ' },
-  { scheme: 'incy://', icon: 'I', name: 'INCY' },
-  { scheme: 'flclash://', icon: 'F', name: 'FlClash' },
-  { scheme: 'clash://', icon: 'C', name: 'Clash Meta' },
-  { scheme: 'sing-box://', icon: 'S', name: 'sing-box' },
-  { scheme: 'v2rayng://', icon: 'V', name: 'v2rayNG' },
-  { scheme: 'sub://', icon: 'R', name: 'Shadowrocket' },
-  { scheme: 'shadowrocket://', icon: 'R', name: 'Shadowrocket' },
-  { scheme: 'hiddify://', icon: 'H', name: 'Hiddify' },
-  { scheme: 'streisand://', icon: 'S', name: 'Streisand' },
-  { scheme: 'quantumult://', icon: 'Q', name: 'Quantumult X' },
-  { scheme: 'surge://', icon: 'S', name: 'Surge' },
-  { scheme: 'loon://', icon: 'L', name: 'Loon' },
-  { scheme: 'nekobox://', icon: 'N', name: 'NekoBox' },
-  { scheme: 'v2box://', icon: 'V', name: 'V2Box' },
+  { scheme: 'happ://', name: 'Happ' },
+  { scheme: 'incy://', name: 'INCY' },
+  { scheme: 'flclash://', name: 'FlClash' },
+  { scheme: 'clash://', name: 'Clash Meta' },
+  { scheme: 'sing-box://', name: 'sing-box' },
+  { scheme: 'v2rayng://', name: 'v2rayNG' },
+  { scheme: 'sub://', name: 'Shadowrocket' },
+  { scheme: 'shadowrocket://', name: 'Shadowrocket' },
+  { scheme: 'hiddify://', name: 'Hiddify' },
+  { scheme: 'streisand://', name: 'Streisand' },
+  { scheme: 'quantumult://', name: 'Quantumult X' },
+  { scheme: 'surge://', name: 'Surge' },
+  { scheme: 'loon://', name: 'Loon' },
+  { scheme: 'nekobox://', name: 'NekoBox' },
+  { scheme: 'v2box://', name: 'V2Box' },
 ];
+
+// Same mobile store destinations as public/miniapp/redirect.html.
+function getStoreLink(scheme?: string) {
+  if (isIOS()) {
+    if (scheme === 'happ://')
+      return 'https://apps.apple.com/us/app/happ-proxy-utility/id6504287215';
+    if (scheme === 'incy://') return 'https://apps.apple.com/us/app/incy/id6756943388';
+  } else if (/Android/i.test(navigator.userAgent)) {
+    if (scheme === 'happ://') return 'https://play.google.com/store/apps/details?id=com.happproxy';
+    if (scheme === 'incy://') return 'https://play.google.com/store/apps/details?id=llc.itdev.incy';
+  }
+  return null;
+}
 
 const COUNTDOWN_SECONDS = 5;
 
@@ -61,17 +66,6 @@ export default function DeepLinkRedirect() {
   const fallbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Get branding
-  const { data: branding } = useQuery({
-    queryKey: ['branding'],
-    queryFn: brandingApi.getBranding,
-    staleTime: 60000,
-  });
-
-  const projectName = branding ? branding.name : import.meta.env.VITE_APP_NAME || 'VPN';
-  const logoLetter = branding?.logo_letter || import.meta.env.VITE_APP_LOGO || 'V';
-  const logoUrl = branding ? brandingApi.getLogoUrl(branding) : null;
-
   // Parse raw query string to preserve '+' chars in base64 crypto links.
   // URLSearchParams decodes '+' as space, breaking ss://, vless:// etc.
   // decodeURIComponent does NOT treat '+' as space, so parsing raw pairs is correct.
@@ -97,7 +91,8 @@ export default function DeepLinkRedirect() {
     ? appSchemes.find((a) => deepLink.toLowerCase().startsWith(a.scheme))
     : null;
   const appName = appInfo?.name || appParam || 'VPN';
-  const appIcon = appInfo?.icon || appName[0]?.toUpperCase() || 'V';
+  const storeLink = getStoreLink(appInfo?.scheme);
+  const logo = ['Happ', 'INCY', 'Hiddify'].includes(appName) ? appName.toLowerCase() : null;
 
   // Open deep link via a contained iframe attempt so a custom scheme the in-app
   // WebView can't resolve doesn't replace this page with net::ERR_UNKNOWN_URL_SCHEME
@@ -116,17 +111,16 @@ export default function DeepLinkRedirect() {
 
     if (status !== 'countdown') return;
 
+    // React can replay state updaters in StrictMode. Launch only from the timer.
+    let remaining = COUNTDOWN_SECONDS;
     const timer = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          openDeepLink();
-          // Show fallback after a delay - store ref for cleanup
-          fallbackTimeoutRef.current = setTimeout(() => setStatus('fallback'), 2000);
-          return 0;
-        }
-        return prev - 1;
-      });
+      remaining -= 1;
+      setCountdown(remaining);
+      if (remaining === 0) {
+        clearInterval(timer);
+        openDeepLink();
+        fallbackTimeoutRef.current = setTimeout(() => setStatus('fallback'), 2000);
+      }
     }, 1000);
 
     return () => {
@@ -163,150 +157,166 @@ export default function DeepLinkRedirect() {
   const progress = ((COUNTDOWN_SECONDS - countdown) / COUNTDOWN_SECONDS) * 100;
 
   return (
-    <div className="min-h-viewport flex items-center justify-center p-4">
-      {/* Background */}
-      <div className="fixed inset-0 bg-gradient-to-br from-dark-950 via-dark-900 to-dark-950" />
-      <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-accent-500/10 via-transparent to-transparent" />
-
-      <div className="relative w-full max-w-sm text-center">
-        {/* Logo with pulse animation */}
-        <div className="mx-auto mb-6 flex h-20 w-20 animate-pulse items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-accent-400 to-accent-600 shadow-lg shadow-accent-500/30">
-          {branding?.has_custom_logo && logoUrl ? (
-            <img src={logoUrl} alt={projectName || 'Logo'} className="h-full w-full object-cover" />
-          ) : (
-            <span className="text-3xl font-bold text-white">{logoLetter}</span>
-          )}
-        </div>
-
-        <h1 className="mb-1 text-2xl font-bold text-dark-50">{projectName || 'VPN'}</h1>
-
+    <main className="min-h-viewport flex items-center justify-center p-4">
+      <Card size="lg" className="w-full max-w-sm text-center">
         {status !== 'error' && (
-          <p className="mb-6 text-dark-400">
-            {t('deepLink.connecting')} {appName}...
-          </p>
+          <header className="mb-5 flex items-center gap-3.5 border-b border-dark-700 pb-5 text-start">
+            <div className="relative h-[54px] w-[54px] shrink-0">
+              <svg
+                className="h-full w-full rounded-[14px] bg-accent-500/15 text-accent-400"
+                viewBox="0 0 54 54"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M27 11.5c4 3 8.5 4.7 13 5v9c0 8-5.8 14.1-13 17-7.2-2.9-13-9-13-17v-9c4.5-.3 9-2 13-5Z"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinejoin="round"
+                />
+                <circle cx="27" cy="25" r="3.3" fill="currentColor" />
+                <path d="M27 27v5" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
+              </svg>
+              {logo && (
+                <img
+                  alt=""
+                  className="absolute inset-0 h-full w-full rounded-[14px]"
+                  src={`/miniapp/${logo}.svg`}
+                  onError={(e) => {
+                    e.currentTarget.hidden = true;
+                  }}
+                />
+              )}
+            </div>
+            <div>
+              <strong className="text-lg">{appName}</strong>
+              <p className="text-sm text-dark-400">{t('deepLink.adding')}</p>
+            </div>
+          </header>
         )}
-
-        {/* Countdown State */}
         {status === 'countdown' && (
-          <Card size="lg" className="!bg-dark-800/80 p-6 backdrop-blur-sm">
-            {/* App icon */}
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-accent-500/20">
-              <span className="text-2xl font-bold text-accent-400">{appIcon}</span>
-            </div>
-
-            {/* Spinner */}
-            <div className="border-3 mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-dark-700 border-t-accent-500" />
-
-            {/* Timer */}
-            <div className="mb-4">
-              <p className="mb-2 text-sm text-dark-500">{t('deepLink.redirecting')}</p>
-              <div className="flex items-center justify-center gap-2">
-                <span className="text-4xl font-bold text-accent-400">{countdown}</span>
-                <span className="text-dark-400">{t('deepLink.seconds')}</span>
-              </div>
-            </div>
-
-            {/* Progress bar */}
-            <div className="mb-4 h-1.5 w-full overflow-hidden rounded-full bg-dark-700">
+          <>
+            <h1 className="text-[22px] font-bold leading-tight tracking-tight">
+              {t('deepLink.opening', { app: appName })}
+            </h1>
+            <p className="mt-2 text-balance text-sm text-dark-400">{t('deepLink.confirm')}</p>
+            <div
+              className="my-6 h-1 overflow-hidden rounded-full bg-accent-500/15"
+              role="progressbar"
+              aria-label={t('deepLink.redirecting')}
+              aria-valuenow={progress}
+            >
               <div
-                className="h-full rounded-full bg-gradient-to-r from-accent-400 to-accent-600 transition-all duration-1000 ease-linear"
+                className="h-full rounded-full bg-accent-500 transition-all duration-1000 ease-linear motion-reduce:transition-none"
                 style={{ width: `${progress}%` }}
               />
             </div>
-
-            <p className="mb-4 text-sm text-dark-500">{t('deepLink.manual')}</p>
-
-            {/* Open now button */}
             <button
+              type="button"
               onClick={openDeepLink}
               className="btn-primary flex w-full items-center justify-center gap-2 py-3"
             >
+              {t('deepLink.launch', { app: appName })}
               <ExternalLinkIcon className="h-5 w-5" />
-              {t('deepLink.openApp')}
             </button>
-          </Card>
+          </>
         )}
 
-        {/* Fallback State - App didn't open */}
         {status === 'fallback' && (
-          <Card size="lg" className="!bg-dark-800/80 p-6 backdrop-blur-sm">
-            {/* App icon */}
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-accent-500/20">
-              <span className="text-2xl font-bold text-accent-400">{appIcon}</span>
-            </div>
-
-            <div className="space-y-3">
-              {/* Copy subscription link */}
-              <button
-                onClick={handleCopyLink}
-                className="btn-primary flex w-full items-center justify-center gap-2 py-3"
-              >
-                {copied ? (
-                  <>
-                    <CheckIcon className="h-5 w-5" />
-                    {t('deepLink.copied')}
-                  </>
-                ) : (
-                  <>
-                    <CopyIcon className="h-5 w-5" />
-                    {t('deepLink.copyLink')}
-                  </>
-                )}
-              </button>
-
-              {/* Try again button */}
-              <button
-                onClick={openDeepLink}
-                className="btn-secondary flex w-full items-center justify-center gap-2"
-              >
-                <ExternalLinkIcon className="h-5 w-5" />
-                {t('deepLink.tryAgain')}
-              </button>
-
-              {/* Back to cabinet */}
-              <button
-                onClick={() => navigate('/subscriptions')}
-                className="w-full py-2 text-sm text-dark-500 transition-colors hover:text-dark-300"
-              >
-                {t('deepLink.backToCabinet')}
-              </button>
-            </div>
-
-            {/* Instructions */}
-            <div className="mt-6 rounded-xl border border-dark-700 bg-dark-900/50 p-4 text-left">
-              <h3 className="mb-2 text-sm font-medium text-dark-200">{t('deepLink.howToAdd')}</h3>
-              <ol className="list-inside list-decimal space-y-1.5 text-xs text-dark-400">
-                <li>{t('deepLink.step1')}</li>
-                <li>
-                  {t('deepLink.step2')} {appName}
-                </li>
-                <li>{t('deepLink.step3')}</li>
-                <li>{t('deepLink.step4')}</li>
-              </ol>
-            </div>
-          </Card>
+          <>
+            <h1 className="text-[22px] font-bold leading-tight tracking-tight">
+              {t('deepLink.trouble', { app: appName })}
+            </h1>
+            <p className="mt-2 text-balance text-sm text-dark-400">
+              {t('deepLink.checkInstalled')}
+            </p>
+            <button type="button" onClick={openDeepLink} className="btn-primary mt-6 w-full py-3">
+              {t('deepLink.tryAgain')}
+            </button>
+          </>
         )}
 
+        {status !== 'error' && (
+          <button
+            type="button"
+            aria-live="polite"
+            onClick={handleCopyLink}
+            className="btn-secondary mt-2.5 flex w-full items-center justify-center gap-2 py-3"
+          >
+            {copied ? (
+              <>
+                <CheckIcon className="h-5 w-5" />
+                {t('deepLink.copied')}
+              </>
+            ) : (
+              <>
+                <CopyIcon className="h-5 w-5" />
+                {t('deepLink.copy')}
+              </>
+            )}
+          </button>
+        )}
+        {status === 'fallback' && (
+          <>
+            {storeLink && (
+              <a
+                className="btn-secondary mt-2.5 flex w-full items-center justify-center gap-2 py-3"
+                href={storeLink}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t('deepLink.install', { app: appName })}
+                <ExternalLinkIcon className="h-5 w-5" />
+              </a>
+            )}
+            <details className="mt-5 border-t border-dark-700 pt-2">
+              <summary className="cursor-pointer py-3 text-sm font-semibold">
+                {t('deepLink.manualConnect')}
+              </summary>
+              <ol className="space-y-3 text-start text-sm">
+                {[
+                  t('deepLink.step1'),
+                  `${t('deepLink.step2')} ${appName}`,
+                  t('deepLink.step3'),
+                  t('deepLink.step4'),
+                ].map((step, i) => (
+                  <li key={step} className="flex items-start gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-500/15 text-xs font-semibold text-accent-400"
+                    >
+                      {i + 1}
+                    </span>
+                    {step}
+                  </li>
+                ))}
+              </ol>
+            </details>
+            <button
+              type="button"
+              onClick={() => navigate('/subscriptions')}
+              className="mt-2 w-full py-2 text-sm text-dark-400 hover:text-dark-200"
+            >
+              {t('deepLink.backToCabinet')}
+            </button>
+          </>
+        )}
         {/* Error State */}
         {status === 'error' && (
-          <Card size="lg" className="!bg-dark-800/80 p-6 backdrop-blur-sm">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-error-500/20">
+          <>
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-error-500/15">
               <ExclamationIcon className="h-8 w-8 text-error-400" />
             </div>
-            <p className="mb-2 font-medium text-dark-200">{t('deepLink.errorTitle')}</p>
-            <p className="mb-6 text-sm text-dark-400">{t('deepLink.errorDesc')}</p>
-            <button onClick={() => navigate('/subscriptions')} className="btn-primary w-full">
+            <h1 className="mb-2 text-[22px] font-bold leading-tight tracking-tight">
+              {t('deepLink.invalidTitle')}
+            </h1>
+            <p className="mb-6 text-sm text-dark-400">{t('deepLink.invalidHelp')}</p>
+            <button onClick={() => navigate('/subscriptions')} className="btn-primary w-full py-3">
               {t('deepLink.goToSubscription')}
             </button>
-          </Card>
+          </>
         )}
-
-        {/* Footer */}
-        <div className="mt-8 flex items-center justify-center gap-2 text-dark-600">
-          <LinkIcon className="h-4 w-4" />
-          <span className="text-xs">VPN Config Redirect</span>
-        </div>
-      </div>
-    </div>
+      </Card>
+    </main>
   );
 }

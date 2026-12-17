@@ -82,13 +82,13 @@ export default function Profile() {
                 )}
               </div>
               {isEmailAuthEnabled && (
-                <div className="flex min-h-12 items-center justify-between gap-4 py-2">
-                  <span className="flex min-w-0 items-center gap-3 text-dark-400">
+                <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 max-[360px]:gap-x-1.5">
+                  <span className="flex min-w-0 items-center gap-3 text-dark-400 max-[360px]:gap-1">
                     <MailIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
                     <span>{t('auth.email')}</span>
                   </span>
                   {user?.email ? (
-                    <span className="min-w-0 break-all text-right text-sm font-medium text-dark-100">
+                    <span className="ms-auto min-w-0 break-all text-right text-sm font-medium text-dark-100">
                       {user.email}
                     </span>
                   ) : (

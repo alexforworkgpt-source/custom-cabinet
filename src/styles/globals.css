@@ -147,7 +147,7 @@
     /* Мобильная нижняя панель (MobileBottomNav): отступ от края и место, которое
        она занимает. Всё, что прижато к низу на мобильном (тосты, бары действий,
        низ контента), встаёт выше --mobile-nav-clearance — иначе панель это
-       перекрывает. Высота панели — константа дизайна (иконка + подпись). */
+       перекрывает. Начальную высоту уточняет MobileBottomNav при изменении размера. */
     --mobile-nav-height: 78px;
     --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
     --mobile-nav-offset: max(16px, env(safe-area-inset-bottom, 0px));

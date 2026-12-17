@@ -5,7 +5,7 @@ import { Skeleton } from '../ui/skeleton';
 
 interface Props {
   label: ReactNode;
-  periodDays: number;
+  periodDays?: number;
   price: string;
   originalPrice?: string | null;
   monthlyPrice?: string | null;
@@ -36,7 +36,7 @@ export function PeriodCardContent({
     monthlyPrice ??
     (periodDays === 30
       ? `${price}/${t('subscription.month')}`
-      : periodDays > 0 && periodDays < 30
+      : periodDays != null && periodDays > 0 && periodDays < 30
         ? t('subscription.priceForPeriod', { count: periodDays })
         : null);
   return (
@@ -63,14 +63,18 @@ export function PeriodCardContent({
         <span className="block break-words text-xl font-semibold leading-7 text-accent-400 sm:text-2xl sm:leading-8">
           {priceLoading ? <Skeleton className="h-7 w-24 max-w-full sm:h-8" /> : price}
         </span>
-        <span className="block min-h-4 text-xs leading-4 text-dark-500 line-through">
-          {priceLoading ? <Skeleton className="h-4 w-16" /> : originalPrice}
-        </span>
-        <div
-          className={`min-h-4 text-xs leading-4 ${monthlyPrice != null || periodDays === 30 ? 'text-success-400' : 'text-dark-400'}`}
-        >
-          {priceLoading ? <Skeleton className="h-4 w-20" /> : priceCaption}
-        </div>
+        {(periodDays != null || originalPrice) && (
+          <span className="block min-h-4 text-xs leading-4 text-dark-500 line-through">
+            {priceLoading ? <Skeleton className="h-4 w-16" /> : originalPrice}
+          </span>
+        )}
+        {periodDays != null && (
+          <div
+            className={`min-h-4 text-xs leading-4 ${monthlyPrice != null || periodDays === 30 ? 'text-success-400' : 'text-dark-400'}`}
+          >
+            {priceLoading ? <Skeleton className="h-4 w-20" /> : priceCaption}
+          </div>
+        )}
       </span>
     </>
   );

@@ -24,7 +24,7 @@
  * True on iOS/iPadOS. iPadOS 13+ reports itself as desktop Safari, so a touch-capable
  * "Mac" is treated as an iPad.
  */
-function isIOS(): boolean {
+export function isIOS(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   if (/iP(ad|hone|od)/.test(ua)) return true;

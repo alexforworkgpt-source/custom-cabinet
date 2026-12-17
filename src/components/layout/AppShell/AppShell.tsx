@@ -300,8 +300,12 @@ export function AppShell({ children }: AppShellProps) {
       </main>
 
       {/* Mobile Bottom Navigation */}
-      {showMobileNav && (
-        <MobileBottomNav items={navItems} supportUnreadCount={supportUnreadCount} />
+      {(showMobileNav || reserveMobileNavSpace) && (
+        <MobileBottomNav
+          items={navItems}
+          reserveSpaceOnly={!showMobileNav}
+          supportUnreadCount={supportUnreadCount}
+        />
       )}
     </div>
   );

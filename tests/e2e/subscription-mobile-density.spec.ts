@@ -68,9 +68,9 @@ for (const language of ['ru', 'en', 'fa', 'zh']) {
       await ready(page);
       const mobile = (page.viewportSize()?.width ?? 1280) < 640;
       const rows = page.locator('#subscription-additional-options-panel > div > button');
-      await expect(rows).toHaveCount(4);
+      await expect(rows).toHaveCount(3);
       const measurements = await rows.evaluateAll((elements) =>
-        elements.slice(0, 3).map((element) => {
+        elements.map((element) => {
           const style = getComputedStyle(element);
           const icon = element.querySelector('svg');
           const text = element.querySelector('div > div');
@@ -107,7 +107,7 @@ for (const language of ['ru', 'en', 'fa', 'zh']) {
       );
       expect(
         apiRequests.filter((request) =>
-          /^POST .*subscription\/(purchase|renew|autopay|devices\/purchase)/.test(request),
+          /^POST .*subscription\/(purchase|renew|revoke|autopay|devices\/purchase)/.test(request),
         ),
       ).toEqual([]);
       expect([...unexpectedApiRequests]).toEqual([]);
@@ -201,7 +201,7 @@ test('operator colors and enlarged mobile text retain every action @critical-flo
   await ready(page);
   await page.addStyleTag({ content: 'html { font-size: 200%; }' });
   const options = page.locator('#subscription-additional-options-panel > div > button');
-  await expect(options).toHaveCount(4);
+  await expect(options).toHaveCount(3);
   for (const row of await options.all()) {
     await expect(row).toBeVisible();
     expect((await row.boundingBox())?.height).toBeGreaterThanOrEqual(64);
@@ -226,6 +226,37 @@ test('operator colors and enlarged mobile text retain every action @critical-flo
   expect(labelLayout.scrollWidth).toBeLessThanOrEqual(labelLayout.width);
   expect(labelLayout.lineHeight).toBeGreaterThanOrEqual(labelLayout.fontSize);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const card = page.locator('[data-subscription-autopay]');
+  const toggle = card.getByRole('switch', { name: 'Автопродление' });
+  await expect(toggle).toBeVisible();
+  const control = await toggle.boundingBox();
+  const bounds = await card.boundingBox();
+  if (!control || !bounds) throw new Error('Missing auto-renewal controls');
+  for (const label of ['Автопродление', '3 дня до окончания']) {
+    const text = await card.getByText(label, { exact: true }).evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect().toJSON();
+    });
+    expect(text.left).toBeGreaterThanOrEqual(bounds.x);
+    expect(text.right).toBeLessThanOrEqual(bounds.x + bounds.width);
+    expect(text.right <= control.x || text.bottom <= control.y).toBe(true);
+  }
+  const links = page.locator('nav:visible').getByRole('link');
+  await expect(links).toHaveCount(4);
+  await expect
+    .poll(() =>
+      links.evaluateAll((items) =>
+        items.every((link) => {
+          const box = link.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(link);
+          const text = range.getBoundingClientRect();
+          return text.left >= box.left && text.right <= box.right && box.height >= 44;
+        }),
+      ),
+    )
+    .toBe(true);
 });
 
 test('Dashboard traffic form shares only the approved open-form density', async ({ page }) => {

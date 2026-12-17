@@ -28,13 +28,18 @@ export function SubscriptionAutopayToggle({
     <div
       className={cn(
         'flex items-center justify-between rounded-[14px] p-3.5',
-        compactOnMobile && 'gap-2 px-3 py-2 sm:gap-0 sm:p-3.5',
+        compactOnMobile &&
+          'gap-2 px-3 py-2 sm:gap-0 sm:p-3.5 [@container(max-width:11rem)]:grid [@container(max-width:11rem)]:grid-cols-[minmax(0,1fr)_auto] [@container(max-width:11rem)]:gap-y-0 [@container(max-width:11rem)]:p-[8px]',
       )}
       style={{ background: g.innerBg, border: `1px solid ${g.innerBorder}` }}
     >
-      <div className={compactOnMobile ? 'min-w-0' : undefined}>
-        <div className="text-sm font-semibold text-dark-50">{t('subscription.autoRenewal')}</div>
-        <div className="mt-0.5 text-[11px] text-dark-500">
+      <div
+        className={compactOnMobile ? 'min-w-0 [@container(max-width:11rem)]:contents' : undefined}
+      >
+        <div className="col-span-2 text-sm font-semibold text-dark-50 [overflow-wrap:anywhere]">
+          {t('subscription.autoRenewal')}
+        </div>
+        <div className="mt-0.5 text-[11px] text-dark-500 [overflow-wrap:anywhere]">
           {t('subscription.daysBeforeExpiry', { count: daysBefore })}
         </div>
       </div>
@@ -49,13 +54,13 @@ export function SubscriptionAutopayToggle({
             }
           : {})}
         className={cn(
-          'relative h-7 w-[52px] rounded-full',
-          compactOnMobile && 'h-11 shrink-0 sm:h-7',
+          'relative h-[28px] w-[52px] shrink-0 rounded-full',
+          compactOnMobile && 'h-[44px] sm:h-[28px]',
         )}
       >
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-1/2 h-7 w-[52px] -translate-y-1/2 rounded-full transition-colors duration-300"
+          className="pointer-events-none absolute left-0 top-1/2 h-[28px] w-[52px] -translate-y-1/2 rounded-full transition-colors duration-300"
           style={{ background: enabled ? accentColor : g.textGhost }}
         >
           <span

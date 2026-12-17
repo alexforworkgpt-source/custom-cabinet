@@ -243,9 +243,9 @@ test('keeps management usable as a page and Connection as compact as Balance', a
   await expect(managementDialog.getByRole('switch', { name: 'Auto-renew' })).toBeVisible();
   await expect(additionalOptions).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await expect(
-    managementDialog.getByRole('button', { name: 'Reissue Subscription' }),
-  ).toBeVisible();
+  await expect(managementDialog.getByRole('button', { name: 'Reissue Subscription' })).toHaveCount(
+    0,
+  );
 
   await page.goto('/connection?sub=1&step=application&platform=windows');
   const installDialog = page.getByRole('dialog');
@@ -630,9 +630,9 @@ test('opens complete subscription management on the Dashboard @desktop-flow', as
   expect(renewalBox.y).toBeLessThan(autoRenewBox.y);
   await expect(managementDialog.getByRole('heading', { name: 'Additional Options' })).toBeVisible();
   await expect(managementDialog.getByRole('button', { name: 'Additional Options' })).toHaveCount(0);
-  await expect(
-    managementDialog.getByRole('button', { name: 'Reissue Subscription' }),
-  ).toBeVisible();
+  await expect(managementDialog.getByRole('button', { name: 'Reissue Subscription' })).toHaveCount(
+    0,
+  );
 
   await page.goBack();
   await expect(page).toHaveURL('/?sub=1');
@@ -2486,9 +2486,10 @@ test('shows the complete classic env order before purchase @critical-flow', asyn
     .evaluate((element) => window.getComputedStyle(element).fontSize);
   expect(devicesSummaryWidth).toBeCloseTo(confirmationSummaryWidth ?? 0, 0);
   expect(devicesSummaryFontSize).toBe(confirmationSummaryFontSize);
-  await expect(confirmationSummary.locator('svg')).toHaveCount(4);
+  await expect(confirmationSummary.getByText('100 ГБ', { exact: true })).toBeVisible();
+  await expect(confirmationSummary.locator('svg')).toHaveCount(5);
   await expect(confirmationSummary.locator('[data-order-summary-icon-tone="accent"]')).toHaveCount(
-    3,
+    4,
   );
   await expect(confirmationSummary.locator('[data-order-summary-icon-tone="success"]')).toHaveCount(
     1,
