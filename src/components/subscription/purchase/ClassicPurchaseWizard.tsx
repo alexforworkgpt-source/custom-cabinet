@@ -7,6 +7,7 @@ import { subscriptionApi } from '../../../api/subscription';
 import { useCurrency } from '../../../hooks/useCurrency';
 import { usePromoDiscount } from '../../../hooks/usePromoDiscount';
 import { useClassicPurchasePreview } from '../../../hooks/useClassicPurchasePreview';
+import { formatTraffic } from '../../../utils/formatTraffic';
 import { getMonthlyPriceKopeks } from '../../../utils/pricing';
 import { PeriodCardContent } from '../PeriodCardContent';
 import { useCloseOnSuccessNotification } from '../../../store/successNotification';
@@ -15,7 +16,7 @@ import {
   getSavedCartTopUpPath,
   type PurchaseStep,
 } from '../../../utils/subscriptionHelpers';
-import { CheckIcon } from '../../icons';
+import { CheckIcon, InfinityIcon } from '../../icons';
 import { ClassicPurchaseStepHeader } from './ClassicPurchaseStepHeader';
 import {
   getClassicDefaultPeriod,
@@ -31,6 +32,11 @@ import type {
   PurchaseSelection,
   Subscription,
 } from '../../../types';
+
+const optionClassName = (selected: boolean) =>
+  `bento-card-hover period-option animate-none relative flex min-w-0 flex-col !p-3 text-start light:border-2 sm:!p-4 ${
+    selected ? 'bento-card-glow border-accent-500 light:!border-accent-500' : ''
+  }`;
 
 // ──────────────────────────────────────────────────────────────────
 // ClassicPurchaseWizard
@@ -68,7 +74,7 @@ export function ClassicPurchaseWizard({
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { formatAmount, currencySymbol, isRussian, isRatesPending } = useCurrency();
+  const { formatAmount, formatPositive, currencySymbol, isRussian, isRatesPending } = useCurrency();
   const { applyPromoDiscount, isPending: isDiscountPending } = usePromoDiscount();
   const isCurrencyPending = !isRussian && isRatesPending;
   const pricesLoading = isDiscountPending || isCurrencyPending;
@@ -122,6 +128,10 @@ export function ClassicPurchaseWizard({
   );
   const steps = getClassicPurchaseSteps(selectedPeriod, subscription?.is_trial);
 
+  const fixedTraffic =
+    currentStep === 'period' && selectedPeriod?.traffic.selectable === false
+      ? (selectedPeriod.traffic.current ?? selectedPeriod.traffic.default ?? selectedTraffic)
+      : null;
   const currentStepIndex = steps.indexOf(currentStep);
   const isFirstStep = currentStepIndex === 0;
   const isLastStep = currentStepIndex === steps.length - 1;
@@ -151,6 +161,17 @@ export function ClassicPurchaseWizard({
   );
 
   const summaryPreview = summary?.preview;
+  const trafficGb = summary?.selection.traffic_value;
+  const confirmedTraffic =
+    trafficGb != null && trafficGb >= 0
+      ? {
+          label: t('subscription.stepTraffic'),
+          value:
+            trafficGb === 0
+              ? t('subscription.unlimited')
+              : formatTraffic(trafficGb, undefined, { trimTrailingZero: true }),
+        }
+      : undefined;
   const ctaPrice =
     summaryPreview && !previewError && !isCurrencyPending
       ? formatCtaPrice(summaryPreview.total_price_kopeks)
@@ -269,7 +290,21 @@ export function ClassicPurchaseWizard({
         <div className="space-y-6">
           <ClassicPurchaseStepHeader steps={steps} index={currentStepIndex} />
 
-          <div className="mb-4 text-lg font-medium text-dark-100">{getStepLabel(currentStep)}</div>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-lg font-medium text-dark-100">
+            <span>{getStepLabel(currentStep)}</span>
+            {fixedTraffic != null && fixedTraffic >= 0 && (
+              <span className="flex items-center gap-1 text-sm text-accent-400">
+                {fixedTraffic === 0 ? (
+                  <>
+                    <InfinityIcon aria-hidden="true" />
+                    {t('dashboard.unlimitedTraffic')}
+                  </>
+                ) : (
+                  t('subscription.trafficAllowance', { gb: fixedTraffic })
+                )}
+              </span>
+            )}
+          </div>
 
           {/* Step: Period Selection */}
           {currentStep === 'period' && (
@@ -309,11 +344,7 @@ export function ClassicPurchaseWizard({
                         setSelectedDevices(period.devices.current);
                       }
                     }}
-                    className={`bento-card-hover period-option animate-none relative flex min-w-0 flex-col !p-3 text-start light:border-2 sm:!p-4 ${
-                      selectedPeriod?.id === period.id
-                        ? 'bento-card-glow border-accent-500 light:!border-accent-500'
-                        : ''
-                    }`}
+                    className={optionClassName(selectedPeriod?.id === period.id)}
                   >
                     <PeriodCardContent
                       label={period.label}
@@ -345,7 +376,10 @@ export function ClassicPurchaseWizard({
 
           {/* Step: Traffic Selection */}
           {currentStep === 'traffic' && selectedPeriod?.traffic.options && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div
+              className="grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3"
+              aria-busy={pricesLoading}
+            >
               {selectedPeriod.traffic.options.map((option) => {
                 const promoTraffic = applyPromoDiscount(
                   option.price_kopeks,
@@ -358,30 +392,30 @@ export function ClassicPurchaseWizard({
                     aria-pressed={selectedTraffic === option.value}
                     onClick={() => setSelectedTraffic(option.value)}
                     disabled={!option.is_available}
-                    className={`bento-card-hover animate-none relative p-4 text-center transition-all light:border-2 ${
-                      selectedTraffic === option.value
-                        ? 'bento-card-glow border-accent-500 light:!border-accent-500'
-                        : ''
-                    } ${!option.is_available ? 'cursor-not-allowed opacity-50' : ''}`}
+                    className={`${optionClassName(selectedTraffic === option.value)} ${
+                      !option.is_available ? 'cursor-not-allowed opacity-50' : ''
+                    }`}
                   >
-                    {promoTraffic.percent && promoTraffic.percent > 0 && (
-                      <div
-                        className={`absolute right-2 top-2 z-10 rounded-full px-2 py-0.5 text-xs font-medium text-white shadow-sm ${
-                          promoTraffic.isPromoGroup ? 'bg-success-500' : 'bg-warning-500'
-                        }`}
-                      >
-                        -{promoTraffic.percent}%
-                      </div>
-                    )}
-                    <div className="text-lg font-semibold text-dark-100">{option.label}</div>
-                    <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
-                      <span className="text-accent-400">{formatPrice(promoTraffic.price)}</span>
-                      {promoTraffic.original && promoTraffic.original > promoTraffic.price && (
-                        <span className="text-xs text-dark-500 line-through">
-                          {formatPrice(promoTraffic.original)}
-                        </span>
-                      )}
-                    </div>
+                    <PeriodCardContent
+                      label={option.label}
+                      price={
+                        promoTraffic.price === 0
+                          ? t('subscription.trafficIncluded')
+                          : formatPositive(promoTraffic.price / 100)
+                      }
+                      originalPrice={
+                        promoTraffic.original && promoTraffic.original > promoTraffic.price
+                          ? formatPositive(promoTraffic.original / 100)
+                          : null
+                      }
+                      priceLoading={pricesLoading}
+                      discountPercent={pricesLoading ? null : promoTraffic.percent}
+                      discountClassName={
+                        promoTraffic.isPromoGroup
+                          ? 'bg-success-500 text-white'
+                          : 'bg-warning-500 text-white'
+                      }
+                    />
                   </button>
                 );
               })}
@@ -545,6 +579,7 @@ export function ClassicPurchaseWizard({
                   )}
 
                   <PurchaseOrderSummary
+                    traffic={confirmedTraffic}
                     breakdown={summaryPreview.breakdown}
                     details={{
                       period: selectedPeriodDetail,

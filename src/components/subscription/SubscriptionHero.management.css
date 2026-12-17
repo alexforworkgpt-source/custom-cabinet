@@ -110,6 +110,15 @@
   background: transparent;
 }
 
+.subscription-hero--management .subscription-hero-details > dl.grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+
+.subscription-hero--management .subscription-hero-metric dt {
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
 .subscription-hero--management .subscription-hero-metric,
 .subscription-hero--management .subscription-hero-usage {
   border-color: var(--hero-tile-border);

@@ -3,141 +3,158 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Redirecting...</title>
+    <meta name="referrer" content="no-referrer">
+    <title>Opening app</title>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+        * { box-sizing: border-box; margin: 0; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            display: flex;
             min-height: 100vh;
+            min-height: 100dvh;
+            padding: 20px 16px;
+            font: 14px/1.5 Manrope, system-ui, sans-serif;
+            color: #111;
+            background: #fff;
+        }
+        main {
+            width: 100%;
+            max-width: 380px;
+            margin: auto;
+            padding: 22px;
+            background: #fafafa;
+            border: 1px solid #e5e5e5;
+            border-radius: 18px;
+            text-align: center;
+        }
+        header {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            text-align: start;
+            padding-bottom: 20px;
+            margin-bottom: 20px;
+            border-bottom: 1px solid #e5e5e5;
+        }
+        header img, header svg { flex: none; width: 54px; height: 54px; border-radius: 14px; }
+        header svg { color: #2563eb; background: #3b82f61a; }
+        .dark header svg { color: #60a5fa; background: #3b82f62e; }
+        strong { font-size: 18px; }
+        h1 { font-size: 22px; line-height: 1.28; letter-spacing: -.025em; }
+        p { color: #555; text-wrap: balance; }
+        h1 + p { margin-top: 9px; }
+        .line {
+            height: 4px;
+            margin-top: 24px;
+            background: #3b82f626;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .line::after {
+            content: '';
+            display: block;
+            height: 100%;
+            width: 40%;
+            border-radius: inherit;
+            background: #3b82f6;
+            animation: slide 1.65s ease-in-out infinite alternate;
+        }
+        @keyframes slide { to { transform: translateX(150%); } }
+        @media (prefers-reduced-motion: reduce) { .line::after { animation: none; } }
+        .btn {
             display: flex;
             align-items: center;
             justify-content: center;
-            color: #fff;
-        }
-        @media (prefers-color-scheme: light) {
-            body {
-                background: linear-gradient(135deg, #f5f5f7 0%, #e5e7eb 100%);
-                color: #1d1d1f;
-            }
-            .spinner {
-                border-color: rgba(0,0,0,0.1);
-                border-top-color: #3b82f6;
-            }
-            .error {
-                background: rgba(0,0,0,0.05);
-            }
-            .btn {
-                background: #3b82f6;
-                color: #fff;
-            }
-        }
-        .container {
-            text-align: center;
-            padding: 2rem;
-        }
-        .spinner {
-            width: 48px;
-            height: 48px;
-            border: 4px solid rgba(255,255,255,0.2);
-            border-top-color: #fff;
-            border-radius: 50%;
-            animation: spin 1s linear infinite;
-            margin: 0 auto 1.5rem;
-        }
-        @keyframes spin {
-            to { transform: rotate(360deg); }
-        }
-        h1 {
-            font-size: 1.25rem;
-            font-weight: 500;
-            margin-bottom: 0.5rem;
-        }
-        p {
-            font-size: 0.875rem;
-            opacity: 0.7;
-        }
-        .error {
-            display: none;
-            margin-top: 1.5rem;
-            padding: 1rem;
-            background: rgba(255,255,255,0.1);
-            border-radius: 8px;
-        }
-        .error.show {
-            display: block;
-        }
-        .btn {
-            display: inline-block;
-            margin-top: 1rem;
-            padding: 0.75rem 1.5rem;
-            background: #fff;
-            color: #1a1a2e;
+            gap: 8px;
+            margin-top: 24px;
+            padding: 12px;
+            min-height: 46px;
+            border-radius: 9px;
             text-decoration: none;
-            border-radius: 8px;
-            font-weight: 500;
+            font-weight: 600;
+            color: #fff;
+            background: #3b82f6;
+            box-shadow: 0 6px 14px #3b82f63d;
         }
+        .btn:active { transform: scale(.98); }
+        #install {
+            margin-top: 10px;
+            border: 1px solid #ddd;
+            background: transparent;
+            color: inherit;
+            box-shadow: none;
+        }
+        details { margin-top: 18px; }
+        summary { padding: 8px 0; cursor: pointer; font-weight: 600; }
+        details p { margin-top: 6px; padding: 14px; border-radius: 12px; background: #8881; text-align: start; }
+        #warning { margin-bottom: 16px; }
+        :root { color-scheme: light; }
+        .dark { color-scheme: dark; }
+        .dark body { color: white; background: #000; }
+        .dark main { background: #171717; }
+        .dark main, .dark header, .dark #install { border-color: #333; }
+        .dark p { color: #bdbdbd; }
+        @media (max-width: 360px), (max-height: 650px) { main { padding: 16px; } }
+        [hidden] { display: none; }
     </style>
 </head>
 <body>
-    <div class="container">
-        <div class="spinner"></div>
-        <h1 id="title">Opening app...</h1>
-        <p id="subtitle">Please wait</p>
-        <div class="error" id="errorBlock">
-            <p id="errorText">If the app didn't open, click the button below:</p>
-            <a class="btn" id="manualBtn" href="#">Open App</a>
+    <main>
+        <svg id="warning" hidden aria-hidden="true" width="56" height="56" viewBox="0 0 56 56" fill="none">
+            <rect width="56" height="56" rx="16" fill="#ef4444" opacity=".12"/>
+            <path d="M28 20v10m0 6h.01M44 28a16 16 0 1 1-32 0 16 16 0 1 1 32 0" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <header hidden>
+            <svg id="genericIcon" viewBox="0 0 54 54" fill="none" aria-hidden="true">
+                <path d="M27 11.5c4 3 8.5 4.7 13 5v9c0 8-5.8 14.1-13 17-7.2-2.9-13-9-13-17v-9c4.5-.3 9-2 13-5Z"
+                      stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
+                <circle cx="27" cy="25" r="3.3" fill="currentColor"/>
+                <path d="M27 27v5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+            </svg>
+            <img id="icon" alt="" hidden>
+            <div><strong id="name"></strong><p id="task"></p></div>
+        </header>
+        <div aria-live="polite">
+            <h1 id="title"></h1>
+            <p id="subtitle"></p>
         </div>
-    </div>
-
+        <div class="line" hidden></div>
+        <a class="btn" id="manualBtn" hidden>
+            <span id="label"></span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 4h6v6m0-6L10 14m0-9H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>
+            </svg>
+        </a>
+        <a class="btn" id="install" hidden rel="noreferrer"></a>
+        <details hidden>
+            <summary></summary>
+            <p id="instructions"></p>
+        </details>
+    </main>
     <script>
         (function() {
             const params = new URLSearchParams(window.location.search);
             const url = params.get('url');
-            const lang = params.get('lang') || 'en';
-
-            const texts = {
-                en: {
-                    title: 'Opening app...',
-                    subtitle: 'Please wait',
-                    error: "If the app didn't open, click the button below:",
-                    btn: 'Open App',
-                    noUrl: 'No URL provided'
-                },
-                ru: {
-                    title: 'Открываем приложение...',
-                    subtitle: 'Пожалуйста, подождите',
-                    error: 'Если приложение не открылось, нажмите кнопку:',
-                    btn: 'Открыть приложение',
-                    noUrl: 'URL не указан'
-                }
-            };
-
-            const t = texts[lang] || texts.en;
-
-            document.getElementById('title').textContent = t.title;
-            document.getElementById('subtitle').textContent = t.subtitle;
-            document.getElementById('errorText').textContent = t.error;
-            document.getElementById('manualBtn').textContent = t.btn;
-
-            // SECURITY: this page navigates to a user-supplied `url`. Only open
-            // a custom app deep link. A bare `javascript:`/`data:`/`vbscript:`/
-            // `file:` URI (DOM-XSS) is not scheme://-shaped, and http(s)/intent
-            // are blocked (open redirect / intent abuse) — so only VPN app
-            // schemes (happ://, vless://, ...) pass. Mirrors the validation in
-            // src/pages/DeepLinkRedirect.tsx. Both checks are INLINE
-            // prefix-anchored RegExp tests so CodeQL recognizes them as taint
-            // barriers (js/xss, js/client-side-unvalidated-url-redirection).
+            const ru = /^ru(-|$)/i.test(params.get('lang') || '');
+            document.documentElement.lang = ru ? 'ru' : 'en';
+            let theme;
+            try { theme = localStorage.getItem('cabinet-theme'); } catch {}
+            const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+            document.documentElement.classList.toggle('dark', dark);
+            const byId = id => document.getElementById(id);
+            const title = byId('title');
+            const subtitle = byId('subtitle');
             function showNoUrl() {
-                document.getElementById('title').textContent = t.noUrl;
-                document.getElementById('subtitle').textContent = '';
-                document.querySelector('.spinner').style.display = 'none';
+                byId('warning').removeAttribute('hidden');
+                document.title = title.textContent = ru ? 'Не удалось подключиться' : 'Unable to connect';
+                subtitle.textContent = ru ? 'Ссылка недействительна. Вернитесь в кабинет и начните подключение заново.'
+                    : 'This link is invalid. Return to your account and start again.';
+                const back = byId('manualBtn');
+                back.href = '/';
+                back.textContent = ru ? 'Вернуться в кабинет' : 'Back to account';
+                back.hidden = false;
             }
 
+            // Keep both custom scheme checks inline before every navigation sink (CodeQL).
             if (!url || !/^[a-z][a-z0-9+.\-]*:\/\//i.test(url)) {
                 showNoUrl();
                 return;
@@ -149,6 +166,32 @@
 
             const manualBtn = document.getElementById('manualBtn');
             manualBtn.href = url;
+            const scheme = url.split(':', 1)[0].toLowerCase();
+            const name = new Map([
+                ['happ', 'Happ'], ['incy', 'INCY'], ['hiddify', 'Hiddify'],
+                ['flclash', 'FlClash'], ['clash', 'Clash Meta'], ['sing-box', 'sing-box'],
+                ['v2rayng', 'v2rayNG'], ['v2raytun', 'v2RayTun'], ['streisand', 'Streisand'],
+                ['shadowrocket', 'Shadowrocket'], ['sub', 'Shadowrocket'], ['surge', 'Surge'],
+                ['quantumult', 'Quantumult X'], ['loon', 'Loon'], ['nekobox', 'NekoBox'], ['v2box', 'V2Box']
+            ]).get(scheme);
+            const app = name || (ru ? 'приложение' : 'app');
+            byId('name').textContent = name || (ru ? 'VPN-приложение' : 'VPN app');
+            byId('task').textContent = ru ? 'Добавление подписки' : 'Adding subscription';
+            document.querySelector('header').hidden = false;
+            if (['happ', 'incy', 'hiddify'].includes(scheme)) {
+                const icon = byId('icon');
+                icon.onload = () => {
+                    byId('genericIcon').setAttribute('hidden', '');
+                    icon.hidden = false;
+                };
+                icon.src = './' + scheme + '.svg';
+            }
+            document.title = title.textContent = (ru ? 'Открываем ' : 'Opening ') + app;
+            subtitle.textContent = ru ? 'Подтвердите переход в приложение, чтобы добавить подписку.'
+                : 'Allow the app to open to add your subscription.';
+            byId('label').textContent = (ru ? 'Открыть ' : 'Open ') + app;
+            manualBtn.hidden = false;
+            document.querySelector('.line').hidden = false;
 
             // iPadOS 13+ reports itself as desktop Safari, so a touch-capable "Mac"
             // is treated as an iPad.
@@ -181,9 +224,40 @@
                 }
             }
 
-            // Programmatic opening is unreliable in in-app browsers, so surface the
-            // manual "Open app" button immediately — a user tap is the reliable trigger.
-            document.getElementById('errorBlock').classList.add('show');
+            // Store destinations from Subpage. Never use a query parameter for a download.
+            const play = { happ: 'com.happproxy', incy: 'llc.itdev.incy' };
+            const apple = { happ: 'happ-proxy-utility/id6504287215', incy: 'incy/id6756943388' };
+            const details = document.querySelector('details');
+            const install = byId('install');
+            if (isIOS() && Object.prototype.hasOwnProperty.call(apple, scheme)) {
+                install.href = 'https://apps.apple.com/us/app/' + apple[scheme];
+            } else if (/Android/i.test(navigator.userAgent) && Object.prototype.hasOwnProperty.call(play, scheme)) {
+                install.href = 'https://play.google.com/store/apps/details?id=' + play[scheme];
+            }
+            install.textContent = (ru ? 'Установить ' : 'Install ') + app;
+            document.querySelector('summary').textContent = ru ? 'Как подключить вручную?' : 'How do I connect manually?';
+            byId('instructions').textContent = ru
+                ? 'Вернитесь в раздел «Подключение» и скопируйте ссылку подписки, если она доступна. В приложении выберите добавление профиля из буфера обмена.'
+                : 'Return to Connection and copy the subscription link if available. In the app, import a profile from the clipboard.';
+
+            function showHelp() {
+                if (document.hidden) return;
+                title.textContent = ru ? 'Не получилось открыть ' + app + '?' : 'Having trouble opening ' + app + '?';
+                subtitle.textContent = ru ? 'Проверьте, что приложение установлено на устройстве.'
+                    : 'Check that the app is installed on your device.';
+                byId('label').textContent = ru ? 'Попробовать снова' : 'Try again';
+                manualBtn.querySelector('svg').setAttribute('hidden', '');
+                document.querySelector('.line').hidden = true;
+                install.hidden = !install.hasAttribute('href');
+                details.hidden = false;
+            }
+            let timer;
+            function waitForApp() {
+                clearTimeout(timer);
+                if (!document.hidden && details.hidden) timer = setTimeout(showHelp, 3600);
+            }
+            document.addEventListener('visibilitychange', waitForApp);
+            waitForApp();
         })();
     </script>
 </body>

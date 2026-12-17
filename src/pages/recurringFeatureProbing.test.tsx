@@ -204,13 +204,13 @@ describe('страница подписки', () => {
     expect(screen.queryByRole('switch')).toBeNull();
   });
 
-  it('не предлагает старой подписке докупать устройства и трафик', async () => {
+  it('скрывает дополнительные опции старой подписки', async () => {
     state.requiresTariff = true;
     await renderSubscription();
 
     expect(
-      screen.getByRole('heading', { name: ru('subscription.additionalOptions.title') }),
-    ).toBeTruthy();
+      screen.queryByRole('heading', { name: ru('subscription.additionalOptions.title') }),
+    ).toBeNull();
 
     expect(screen.queryByText(ru('subscription.additionalOptions.buyDevices'))).toBeNull();
     expect(screen.queryByText(ru('subscription.additionalOptions.buyTraffic'))).toBeNull();

@@ -36,7 +36,6 @@ it('shows device amounts once without unresolved translation placeholders', asyn
   await translations.init({
     lng: 'ru',
     resources: { ru: { translation: ru } },
-    showSupportNotice: false,
   });
   useSuccessNotification.getState().show({
     type: 'devices_purchased',
@@ -58,7 +57,6 @@ it.each(Object.entries({ ru, en, fa, zh }))(
     await translations.init({
       lng: language,
       resources: { [language]: { translation: resource } },
-      showSupportNotice: false,
     });
     useSuccessNotification.getState().show({
       type: 'traffic_purchased',

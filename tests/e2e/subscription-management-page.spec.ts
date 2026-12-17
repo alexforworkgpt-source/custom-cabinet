@@ -48,6 +48,7 @@ test('management shows the full end date and traffic above its existing controls
   await expect(page.getByRole('link', { name: /Мои устройства/ })).toBeVisible();
   const options = page.getByRole('heading', { name: 'Дополнительные опции', exact: true });
   await expect(options).toBeVisible();
+  await expect(page.getByText('Перевыпустить подписку')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Дополнительные опции', exact: true })).toHaveCount(
     0,
   );
@@ -67,7 +68,7 @@ test('management shows the full end date and traffic above its existing controls
   await expectAutopayBelowOptions();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(
-    apiRequests.filter((request) => /^POST .*subscription\/(purchase|renew)/.test(request)),
+    apiRequests.filter((request) => /^POST .*subscription\/(purchase|renew|revoke)/.test(request)),
   ).toEqual([]);
 });
 

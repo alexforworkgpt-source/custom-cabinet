@@ -94,7 +94,7 @@ test('cold active unlimited layout reserves the overview, devices and add-ons at
     const initialAddonRows = initialAddons.locator(':scope > div > span');
     await expect(initialOverviewParts).toHaveCount(2);
     await expect(initialOverviewParts.last()).toBeVisible();
-    await expect(initialAddonRows).toHaveCount(3);
+    await expect(initialAddonRows).toHaveCount(2);
     for (const row of await initialAddonRows.all()) {
       await expect(row).toBeVisible();
       await expect(row).toHaveCSS('height', '64px');
@@ -200,6 +200,7 @@ for (const theme of ['light', 'dark']) {
     await expect(page.locator('[data-subscription-management-loading]')).toBeVisible();
     await expect(overview).toHaveCount(0);
     await expect(skeleton).toHaveAttribute('data-subscription-overview-skeleton', 'known');
+    await expect(page.locator('[data-subscription-addon-placeholder]')).toHaveCount(3);
     const knownOverview = await skeleton.boundingBox();
     expectStable(initial, knownOverview);
     const knownDevices = await page
@@ -225,7 +226,9 @@ for (const theme of ['light', 'dark']) {
     if (capture)
       await page.screenshot({ path: info.outputPath(`ready-${theme}.png`), fullPage: true });
     expect(
-      apiRequests.filter((request) => /^POST .*subscription\/(purchase|renew)/.test(request)),
+      apiRequests.filter((request) =>
+        /^POST .*subscription\/(purchase|renew|revoke)/.test(request),
+      ),
     ).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
@@ -409,8 +412,7 @@ test('known unlimited subscription reserves only the action and payment sections
   await page.goto('/subscriptions/42', { waitUntil: 'domcontentloaded' });
   await details;
   const addons = page.locator('[data-subscription-additional-options-skeleton]');
-  await expect(addons).toBeVisible();
-  await expect(addons.locator('[data-subscription-addon-placeholder]')).toHaveCount(1);
+  await expect(addons).toHaveCount(0);
   const autopay = page.locator('[data-subscription-autopay-placeholder]');
   await expect(autopay).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -461,7 +463,7 @@ const layoutCases = [
       base_traffic_remaining_gb: 50,
       next_traffic_refresh_at: '2026-12-01T10:00:00Z',
     },
-    addons: 3,
+    addons: 2,
     autopay: true,
     daily: false,
     language: 'fa',
@@ -477,7 +479,7 @@ const layoutCases = [
   {
     name: 'traffic limited',
     data: { status: 'limited', is_active: false, is_limited: true, traffic_used_percent: 100 },
-    addons: 4,
+    addons: 3,
     autopay: true,
     daily: false,
     language: 'zh',
@@ -501,7 +503,7 @@ const layoutCases = [
   {
     name: 'active daily',
     data: { is_daily: true, next_daily_charge_at: '2026-12-01T12:00:00Z' },
-    addons: 4,
+    addons: 3,
     autopay: false,
     daily: true,
     language: 'en',

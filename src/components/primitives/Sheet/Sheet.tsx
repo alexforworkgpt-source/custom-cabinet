@@ -108,6 +108,7 @@ export interface SheetContentProps
   enableDragToClose?: boolean;
   closeThreshold?: number;
   fullHeight?: boolean;
+  bodyClassName?: string;
   stationary?: boolean;
 }
 
@@ -121,6 +122,7 @@ export const SheetContent = forwardRef<HTMLDivElement, SheetContentProps>(
       enableDragToClose = true,
       closeThreshold = 0.3,
       fullHeight = false,
+      bodyClassName,
       stationary = false,
       style,
       ...props
@@ -215,7 +217,9 @@ export const SheetContent = forwardRef<HTMLDivElement, SheetContentProps>(
                   )}
 
                   {/* Content */}
-                  <div className="flex-1 overflow-y-auto px-4 pb-4">{children}</div>
+                  <div className={cn('flex-1 overflow-y-auto px-4 pb-4', bodyClassName)}>
+                    {children}
+                  </div>
                 </motion.div>
               </DialogPrimitive.Content>
             </>

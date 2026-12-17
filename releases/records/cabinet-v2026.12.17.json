@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "cabinet": {
+    "tag": "cabinet-v2026.12.17",
+    "sha": "0347d6b49118c886c438e3db378fc7cf6e1ef0ff",
+    "tree_sha": "f68af4b0f1e33d15ed264a413effa1d78ca4d116"
+  },
+  "upstream": {
+    "repository": "https://github.com/BEDOLAGA-DEV/bedolaga-cabinet.git",
+    "tag": "v1.79.0",
+    "sha": "821c7b71823573a756de00418acb25118ede1c9c"
+  },
+  "bot": {
+    "repository": "https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot.git",
+    "sha": "64beb370e6d69b23d3b651f91033f3b72e9e1f56",
+    "backend_contract": "1",
+    "compatibility_evidence": "https://github.com/alexforworkgpt-source/custom-cabinet/blob/0347d6b49118c886c438e3db378fc7cf6e1ef0ff/COMPATIBILITY.md"
+  },
+  "changes": [
+    "Show the paid traffic allowance during a trial, separate included traffic from paid options and keep the order summary consistent with the quote.",
+    "Add setup on another device with platform selection, quick QR, separate store and APK actions, copy controls and hidden-link handling. Preserve setup on the current device.",
+    "Refresh /connect, /add and Mini App redirects with app icons, a generic fallback, themes, delayed help and retry controls.",
+    "Remove the user-facing subscription reissue action and request. Update management instructions and keep historical activity labels.",
+    "Improve narrow-screen navigation, auto-renew controls, email wrapping and scroll position when opening VPN setup.",
+    "Update DOMPurify, i18next, semver and Vite. Adapt translation initialization and Telegram caption counting. Localize Persian and Chinese gift messages."
+  ],
+  "limitations": [
+    {
+      "id": "classic-auto-purchase",
+      "status": "OPEN",
+      "summary": "Classic purchase still requires manual confirmation after balance top-up."
+    },
+    {
+      "id": "physical-telegram-device",
+      "status": "BLOCKED",
+      "summary": "Physical Telegram Mini App and native client coverage is unverified for this release."
+    },
+    {
+      "id": "live-provider-coverage",
+      "status": "BLOCKED",
+      "summary": "External panel app configuration and merchant sandbox checkout/recurring flows were not part of the verified browser scope."
+    },
+    {
+      "id": "unused-legacy-email-wrapper",
+      "status": "OPEN",
+      "summary": "The unused createEmail wrapper is unchanged; current UI uses the supported combined endpoint."
+    },
+    {
+      "id": "daily-tariff-list-loading",
+      "status": "OPEN",
+      "summary": "A delayed subscription list could temporarily expose a renewal action for an active daily tariff in the previous release. This limitation remains open."
+    }
+  ],
+  "frontend_policy": {
+    "bscheker": "excluded",
+    "simple_mode": "excluded"
+  },
+  "owner_approved": true
+}

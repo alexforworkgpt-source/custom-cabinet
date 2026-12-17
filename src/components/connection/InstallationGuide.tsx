@@ -15,9 +15,10 @@ import { useTheme } from '@/hooks/useTheme';
 import { CardsBlock, TimelineBlock, AccordionBlock, MinimalBlock, BlockButtons } from './blocks';
 import type { BlockRendererProps, RenderBlock } from './blocks';
 import TvQuickConnect from './TvQuickConnect';
+import { OtherDevicePicker, OtherDeviceInstall, OtherDeviceTransfer } from './OtherDevice';
 import { PlatformStep } from './PlatformStep';
 import { ApplicationStep } from './ApplicationStep';
-import { BackIcon, BookOpenIcon, CheckIcon } from '@/components/icons';
+import { BackIcon, BookOpenIcon, CheckIcon, DevicesIcon } from '@/components/icons';
 import { getDirectConnectionBackPath } from '@/utils/userCabinetRouteState';
 
 const platformOrder = ['ios', 'android', 'windows', 'macos', 'linux', 'androidTV', 'appleTV'];
@@ -76,6 +77,7 @@ function isHappApp(app: RemnawaveAppClient | null): boolean {
 }
 
 interface Props {
+  otherDeviceLink: { url: string | null; hidden: boolean };
   searchParams: URLSearchParams;
   mirrorSelector?: React.ReactNode;
   appConfig: AppConfig;
@@ -89,6 +91,7 @@ interface Props {
 
 export default function InstallationGuide({
   searchParams,
+  otherDeviceLink,
   appConfig,
   onOpenDeepLink,
   isTelegramWebApp,
@@ -101,8 +104,10 @@ export default function InstallationGuide({
   const { t, i18n } = useTranslation();
   const { isLight } = useTheme();
   const navigate = useNavigate();
+  const pickerIndex = useRef<number | undefined>(undefined);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
-  const previousStepRef = useRef<ConnectionStep | null>(null);
+  const previousStepRef = useRef<string | null>(null);
+  const other = searchParams.get('target') === 'other';
   const [, setSearchParams] = useSearchParams();
   const requestedStep = searchParams.get('step');
   const requestedPlatform = searchParams.get('platform');
@@ -222,12 +227,25 @@ export default function InstallationGuide({
     }
   }, [appConfig.platforms, availablePlatforms, searchParams]);
 
+  const screen = other ? `other-${step}` : step;
   useEffect(() => {
-    if (previousStepRef.current && previousStepRef.current !== step) {
-      stepHeadingRef.current?.focus({ preventScroll: true });
+    if (previousStepRef.current && previousStepRef.current !== screen) {
+      const heading = stepHeadingRef.current;
+      if (other || previousStepRef.current.startsWith('other-')) {
+        // Reset only the dialog's scroll, leaving the Dashboard behind it untouched.
+        const dialog = heading?.closest('[role="dialog"]');
+        for (
+          let node = heading?.parentElement;
+          node && dialog?.contains(node);
+          node = node.parentElement
+        ) {
+          node.scrollTop = 0;
+        }
+      }
+      heading?.focus({ preventScroll: true });
     }
-    previousStepRef.current = step;
-  }, [step]);
+    previousStepRef.current = screen;
+  }, [screen, other]);
 
   const renderBlockButtons = useCallback(
     (
@@ -270,7 +288,7 @@ export default function InstallationGuide({
   // Android TV and Apple TV — show the widget on either.
   const selectedPlatform = activePlatformKey || availablePlatforms[0];
   const isTvLayout =
-    (selectedPlatform === 'androidTV' || selectedPlatform === 'appleTV') && !userIsOnTv;
+    (selectedPlatform === 'androidTV' || selectedPlatform === 'appleTV') && (other || !userIsOnTv);
 
   const currentPlatformKey = activePlatformKey || availablePlatforms[0];
   const currentPlatformData = currentPlatformKey
@@ -386,8 +404,24 @@ export default function InstallationGuide({
     requestAnimationFrame(() => stepHeadingRef.current?.focus({ preventScroll: true }));
   };
 
+  const mobileTarget = currentPlatformKey === 'android' || currentPlatformKey === 'ios';
+  const pickOtherDevice = () => {
+    // Repeat setup from the picker without leaving completed steps in the Back path.
+    const index = window.history.state?.idx;
+    if (other && pickerIndex.current !== undefined && index > pickerIndex.current) {
+      navigate(pickerIndex.current - index);
+      return;
+    }
+    const params = new URLSearchParams(searchParams);
+    params.set('target', 'other');
+    params.set('step', 'platform');
+    params.delete('platform');
+    params.delete('app');
+    setSearchParams(params, { replace: other });
+  };
+
   const goBack = () => {
-    if (step === 'platform') {
+    if (!other && step === 'platform') {
       onGoBack();
       return;
     }
@@ -399,28 +433,36 @@ export default function InstallationGuide({
     if (fallback) navigate(fallback, { replace: true });
   };
 
-  const stepTitle =
-    step === 'platform'
-      ? t('subscription.connection.setupPlatform', {
-          defaultValue: 'Set up {{platform}}',
-          platform: activePlatformName,
-        })
-      : step === 'application'
-        ? t('subscription.connection.installAppTitle', {
-            defaultValue: 'Install {{app}}',
-            app: selectedApp?.name || '',
-          })
-        : step === 'add'
-          ? t('subscription.connection.addSubscription', 'Add subscription')
-          : t('subscription.connection.successTitle', 'Subscription added successfully');
+  function getStepTitle() {
+    if (step === 'platform') {
+      return other
+        ? t('subscription.connection.otherDevice.title')
+        : t('subscription.connection.setupPlatform', { platform: activePlatformName });
+    }
+    if (step === 'application') {
+      return t('subscription.connection.installAppTitle', { app: selectedApp?.name || '' });
+    }
+    if (step === 'add') return t('subscription.connection.addSubscription');
+    return other
+      ? t('subscription.connection.otherDevice.finish')
+      : t('subscription.connection.successTitle');
+  }
 
   return (
-    <div className={step === 'application' ? 'space-y-2 pb-2' : 'space-y-4 pb-2'}>
+    <div
+      className={
+        other
+          ? 'space-y-2 [@media(max-height:620px)]:space-y-1'
+          : step === 'application'
+            ? 'space-y-2 pb-2'
+            : 'space-y-4 pb-2'
+      }
+    >
       <div className="flex items-center gap-3">
         <p className="sr-only" aria-live="polite">
           {t('subscription.connection.step', { current: stepIndex + 1, total: 4 })}
         </p>
-        {(!isTelegramWebApp || step !== 'platform') && (
+        {(other || !isTelegramWebApp || step !== 'platform') && (
           <button
             onClick={goBack}
             aria-label={t('common.back', 'Back')}
@@ -434,10 +476,10 @@ export default function InstallationGuide({
           tabIndex={-1}
           className="flex-1 text-lg font-bold text-dark-100 outline-none"
         >
-          {stepTitle}
+          {getStepTitle()}
         </h2>
         {mirrorSelector}
-        {step === 'add' && appConfig.subscriptionUrl && onOpenQR && (
+        {!other && step === 'add' && appConfig.subscriptionUrl && onOpenQR && (
           <button
             onClick={() => onOpenQR()}
             aria-label={t('subscription.connection.openQr', 'Open QR code')}
@@ -475,25 +517,48 @@ export default function InstallationGuide({
       </div>
 
       <motion.div
-        key={step}
+        key={screen}
         data-connection-step={step}
         initial={reducedMotion || step === 'platform' ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={transition}
       >
-        {step === 'platform' && currentPlatformKey && (
-          <PlatformStep
-            appConfig={appConfig}
-            availablePlatforms={availablePlatforms}
-            currentPlatformKey={currentPlatformKey}
-            activePlatformName={activePlatformName}
-            activePlatformIcon={activePlatformIcon}
-            isAutoDetected={!requestedPlatform && currentPlatformKey === detectedPlatform}
-            getPlatformDisplayName={getPlatformDisplayName}
-            getSvgHtml={getSvgHtml}
-            onSelect={selectPlatform}
-            onContinue={() => setFlowStep('application', currentPlatformKey)}
+        {step === 'platform' && other && (
+          <OtherDevicePicker
+            config={appConfig}
+            platforms={platformOrder.filter((k) => availablePlatforms.includes(k))}
+            name={getPlatformDisplayName}
+            svg={getSvgHtml}
+            choose={(k) => {
+              pickerIndex.current = window.history.state?.idx;
+              setFlowStep('application', k);
+            }}
+            {...otherDeviceLink}
           />
+        )}
+        {step === 'platform' && !other && currentPlatformKey && (
+          <>
+            <PlatformStep
+              appConfig={appConfig}
+              availablePlatforms={availablePlatforms}
+              currentPlatformKey={currentPlatformKey}
+              activePlatformName={activePlatformName}
+              activePlatformIcon={activePlatformIcon}
+              isAutoDetected={!requestedPlatform && currentPlatformKey === detectedPlatform}
+              getPlatformDisplayName={getPlatformDisplayName}
+              getSvgHtml={getSvgHtml}
+              onSelect={selectPlatform}
+              onContinue={() => setFlowStep('application', currentPlatformKey)}
+            />
+            <button
+              type="button"
+              className="btn-secondary mt-3 w-full justify-center gap-2 whitespace-normal"
+              onClick={pickOtherDevice}
+            >
+              <DevicesIcon className="h-5 w-5 shrink-0" />
+              {t('subscription.connection.otherDevice.start')}
+            </button>
+          </>
         )}
 
         {step === 'application' && selectedApp && (
@@ -510,15 +575,37 @@ export default function InstallationGuide({
             onContinue={() => setFlowStep('add', currentPlatformKey, selectedApp.name)}
             getSvgHtml={getSvgHtml}
             renderBlocks={(blocks) =>
-              renderConfiguredBlocks(blocks, {
-                section: 'install',
-                onExternalOpen: () => setFlowStep('add', currentPlatformKey, selectedApp.name),
-              })
+              other ? (
+                <OtherDeviceInstall
+                  key={selectedApp.name}
+                  blocks={blocks}
+                  localize={getLocalizedText}
+                  mobile={mobileTarget}
+                  device={activePlatformName}
+                  app={selectedApp.name}
+                />
+              ) : (
+                renderConfiguredBlocks(blocks, {
+                  section: 'install',
+                  onExternalOpen: () => setFlowStep('add', currentPlatformKey, selectedApp.name),
+                })
+              )
             }
           />
         )}
 
-        {step === 'add' && selectedApp && (
+        {step === 'add' && other && selectedApp && (
+          <OtherDeviceTransfer
+            tv={isTvLayout && isHappApp(selectedApp)}
+            isLight={isLight}
+            mobile={mobileTarget}
+            {...otherDeviceLink}
+            device={activePlatformName}
+            app={selectedApp.name}
+            next={() => setFlowStep('success', currentPlatformKey, selectedApp.name)}
+          />
+        )}
+        {step === 'add' && !other && selectedApp && (
           <div className="space-y-4">
             {renderBlocks.length === 0 && (
               <p className="text-sm text-dark-400">
@@ -564,7 +651,15 @@ export default function InstallationGuide({
             >
               <CheckIcon className="h-8 w-8 sm:h-10 sm:w-10" />
             </motion.div>
-            {completionBlocks.length === 0 && (
+            {other && (
+              <p className="mt-4 text-sm text-dark-300">
+                {t('subscription.connection.otherDevice.last', {
+                  device: activePlatformName,
+                  app: selectedApp.name,
+                })}
+              </p>
+            )}
+            {!other && completionBlocks.length === 0 && (
               <p className="mt-4 max-w-sm text-sm leading-relaxed text-dark-400">
                 {t('subscription.connection.successDescription', {
                   defaultValue: '{{app}} is ready to use.',
@@ -572,7 +667,7 @@ export default function InstallationGuide({
                 })}
               </p>
             )}
-            {completionBlocks.length > 0 && (
+            {!other && completionBlocks.length > 0 && (
               <div className="mt-4 w-full text-start">
                 {renderConfiguredBlocks(completionBlocks)}
               </div>
@@ -584,6 +679,15 @@ export default function InstallationGuide({
             >
               {t('subscription.connection.finish', 'Finish')}
             </button>
+            {other && (
+              <button
+                type="button"
+                className="btn-secondary mt-3 w-full justify-center"
+                onClick={pickOtherDevice}
+              >
+                {t('subscription.connection.otherDevice.again')}
+              </button>
+            )}
           </div>
         )}
       </motion.div>

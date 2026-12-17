@@ -947,23 +947,6 @@ export const subscriptionApi = {
     return response.data;
   },
 
-  // ── Revoke (reissue) ────────────────────────────────────────────────
-
-  revokeSubscription: async (
-    subscriptionId?: number,
-  ): Promise<{
-    success: boolean;
-    devices_reset?: boolean;
-    cooldown_seconds: number;
-  }> => {
-    const response = await apiClient.post(
-      '/cabinet/subscription/revoke',
-      undefined,
-      withSubId(subscriptionId),
-    );
-    return response.data;
-  },
-
   // ── Daily subscription ──────────────────────────────────────────────
 
   togglePause: async (
