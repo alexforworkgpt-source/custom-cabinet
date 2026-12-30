@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 import type { User } from '../../src/types';
 
 export const browserTestUser: User = {
@@ -164,6 +164,7 @@ interface PrepareAuthenticatedPageOptions {
   featureFlags?: Partial<BrowserFeatureFlags>;
   user?: typeof browserTestUser;
   language?: string;
+  onboardingCompleted?: boolean;
 }
 
 export async function prepareAuthenticatedPage(
@@ -202,12 +203,12 @@ export async function prepareAuthenticatedPage(
   };
 
   await page.addInitScript(
-    ({ accessToken, flags, user, language }) => {
+    ({ accessToken, flags, user, language, onboardingCompleted }) => {
       sessionStorage.setItem('access_token', accessToken);
       localStorage.setItem('refresh_token', 'browser-test-refresh-token');
       localStorage.setItem('cabinet-auth', JSON.stringify({ state: { user }, version: 0 }));
       localStorage.setItem('cabinet_language', language);
-      localStorage.setItem('onboarding_completed', 'true');
+      localStorage.setItem('onboarding_completed', String(onboardingCompleted));
       localStorage.setItem('cabinet-feature-flags', JSON.stringify(flags));
     },
     {
@@ -216,6 +217,7 @@ export async function prepareAuthenticatedPage(
       flags: featureFlags,
       user: persistedUser,
       language: options.language ?? 'en',
+      onboardingCompleted: options.onboardingCompleted ?? true,
     },
   );
 
@@ -248,4 +250,24 @@ export async function prepareAuthenticatedPage(
   });
 
   return { apiRequests, unexpectedApiRequests };
+}
+
+export async function mockTopUpNotification(page: Page) {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket('**/api/cabinet/ws**', (ws) => {
+    socket = ws;
+  });
+  return async (amountKopeks = 2500, newBalanceKopeks = 2710) => {
+    await expect.poll(() => Boolean(socket)).toBe(true);
+    socket?.send(
+      JSON.stringify({
+        type: 'balance.topup',
+        amount_kopeks: amountKopeks,
+        new_balance_kopeks: newBalanceKopeks,
+      }),
+    );
+    const dialog = page.getByRole('dialog', { name: 'Balance topped up!' });
+    await expect(dialog.getByLabel('Close', { exact: true })).toBeFocused();
+    return dialog;
+  };
 }

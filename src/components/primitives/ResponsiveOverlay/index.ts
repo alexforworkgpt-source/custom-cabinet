@@ -1,1 +1,1 @@
-export { ResponsiveOverlay } from './ResponsiveOverlay';
+export { OverlayCoveredContext, ResponsiveOverlay } from './ResponsiveOverlay';

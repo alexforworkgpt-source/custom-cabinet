@@ -296,7 +296,9 @@ test('keeps the reply field in place while the first message loads', async ({ pa
   }
 });
 
-test('mobile ticket photos stay compact and open in full screen', async ({ page }) => {
+test('mobile ticket photos stay compact and remain open after dismissing a notification', async ({
+  page,
+}) => {
   test.skip((page.viewportSize()?.width ?? 0) >= 640, 'Mobile thumbnail size');
   const ticket = makeTicket(42, 'Request with a photo', 'Here is the screenshot');
   const caption = 'Attached screenshot';
@@ -321,6 +323,10 @@ test('mobile ticket photos stay compact and open in full screen', async ({ page 
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="450"><rect width="600" height="450" fill="navy"/></svg>',
     }),
   );
+  let notify: (() => void) | undefined;
+  await page.routeWebSocket('**/api/cabinet/ws**', (socket) => {
+    notify = () => socket.send(JSON.stringify({ type: 'subscription.renewed' }));
+  });
   await page.goto('/support');
   await page.getByRole('button', { name: /Request with a photo/ }).click();
   const preview = page.getByRole('button', { name: caption });
@@ -334,6 +340,13 @@ test('mobile ticket photos stay compact and open in full screen', async ({ page 
   await preview.click();
   await expect(images).toHaveCount(2);
   expect((await measure(images.last())).width).toBeGreaterThan(size.width);
+  await expect.poll(() => Boolean(notify)).toBe(true);
+  notify?.();
+  const renewal = page.getByRole('dialog', { name: 'Subscription renewed!' });
+  await expect(renewal.getByLabel('Close', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(renewal).toBeHidden();
+  await expect(images).toHaveCount(2);
   await page.keyboard.press('Escape');
   await expect(images).toHaveCount(1);
 });

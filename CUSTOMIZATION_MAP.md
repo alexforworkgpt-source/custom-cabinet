@@ -1,5 +1,14 @@
 # Custom Cabinet Ownership Map
 
+## Modal focus and priority — 2026-12-30
+
+- Layout supplies the covered state to ResponsiveOverlay and Dashboard.
+  Keep blocking screens above success notifications, preserve the underlying
+  route dialog and pause the tutorial without losing its step.
+- Review SuccessNotificationModal, BlockingShell and both focus hooks together
+  when adapting upstream dialog or notification changes.
+  [Regression checks and synchronization notes](docs/overlay-focus-20261230.md).
+
 ## Dashboard robot design
 
 - Dashboard owns subscription selection, automatic traffic refresh, data states

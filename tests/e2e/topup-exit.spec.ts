@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { prepareAuthenticatedPage } from './cabinetTestHarness';
+import { expect, type Page, test } from '@playwright/test';
+import { mockTopUpNotification, prepareAuthenticatedPage } from './cabinetTestHarness';
 
 const method = {
   id: 'test-card',
@@ -24,46 +24,74 @@ test('before creating a payment, closing returns to method selection @critical-f
   await expect(page).toHaveURL('/balance/top-up?amount=300');
 });
 
+async function prepareTelegramTopUp(page: Page, openDirect: boolean) {
+  const { apiRequests } = await prepareAuthenticatedPage(page, {
+    responses: {
+      '/api/cabinet/balance/payment-methods': [{ ...method, open_url_direct: openDirect }],
+      '/api/cabinet/balance/topup': {
+        payment_id: '42',
+        payment_url: 'https://payments.example.test/42',
+        amount_kopeks: 30_000,
+        amount_rubles: 300,
+        status: 'pending',
+        expires_at: null,
+      },
+      '/api/cabinet/balance/pending-payments/test-card/42': {
+        id: 42,
+        is_paid: false,
+        status: 'pending',
+        amount_kopeks: 30_000,
+      },
+    },
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'TelegramWebviewProxy', {
+      configurable: true,
+      value: { postEvent() {} },
+    });
+  });
+  const launch = new URLSearchParams({
+    tgWebAppData: new URLSearchParams({
+      auth_date: '1787443200',
+      hash: 'browser-test-hash',
+      signature: 'browser-test-signature',
+      user: JSON.stringify({ id: 1, first_name: 'Browser', language_code: 'en' }),
+    }).toString(),
+    tgWebAppPlatform: 'tdesktop',
+    tgWebAppVersion: '8.0',
+    tgWebAppThemeParams: JSON.stringify({ bg_color: '#111827', text_color: '#f9fafb' }),
+  });
+  return { launch, apiRequests };
+}
+
+test('Telegram Desktop returns to an interactive Balance after a top-up @telegram-flow', async ({
+  page,
+}) => {
+  const { launch, apiRequests } = await prepareTelegramTopUp(page, false);
+  const notify = await mockTopUpNotification(page);
+  await page.goto(`/balance#${launch}`);
+  const topUp = page.getByRole('link', { name: 'Top Up Balance' });
+  await topUp.click();
+  await page.getByRole('button', { name: /Test Card/ }).click();
+  await page.getByRole('button', { name: '3 $', exact: true }).click();
+  await page.getByRole('button', { name: 'Top Up', exact: true }).click();
+  await expect(page.getByText('Payment link is ready')).toBeVisible();
+  const dialog = await notify(30_000, 30_210);
+  await expect(page).toHaveURL(/\/balance(#.*)?$/);
+  await dialog.getByText('Close', { exact: true }).click({ timeout: 3000 });
+  await expect(dialog).toBeHidden();
+  await topUp.click({ timeout: 3000 });
+  await expect(page).toHaveURL(/\/balance\/top-up/);
+  expect(
+    apiRequests.filter((request) => request === 'POST /api/cabinet/balance/topup'),
+  ).toHaveLength(1);
+});
+
 for (const openDirect of [false, true]) {
   test(`Telegram Back exits a created payment (direct=${openDirect}) @telegram-flow`, async ({
     page,
   }) => {
-    await prepareAuthenticatedPage(page, {
-      responses: {
-        '/api/cabinet/balance/payment-methods': [{ ...method, open_url_direct: openDirect }],
-        '/api/cabinet/balance/topup': {
-          payment_id: '42',
-          payment_url: 'https://payments.example.test/42',
-          amount_kopeks: 30_000,
-          amount_rubles: 300,
-          status: 'pending',
-          expires_at: null,
-        },
-        '/api/cabinet/balance/pending-payments/test-card/42': {
-          id: 42,
-          is_paid: false,
-          status: 'pending',
-          amount_kopeks: 30_000,
-        },
-      },
-    });
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'TelegramWebviewProxy', {
-        configurable: true,
-        value: { postEvent() {} },
-      });
-    });
-    const launch = new URLSearchParams({
-      tgWebAppData: new URLSearchParams({
-        auth_date: '1787443200',
-        hash: 'browser-test-hash',
-        signature: 'browser-test-signature',
-        user: JSON.stringify({ id: 1, first_name: 'Browser', language_code: 'en' }),
-      }).toString(),
-      tgWebAppPlatform: 'tdesktop',
-      tgWebAppVersion: '8.0',
-      tgWebAppThemeParams: JSON.stringify({ bg_color: '#111827', text_color: '#f9fafb' }),
-    });
+    const { launch } = await prepareTelegramTopUp(page, openDirect);
     const returnTo = openDirect ? '/balance' : '/profile';
     await page.goto(
       `/balance/top-up/test-card?amount=300&returnTo=${encodeURIComponent(returnTo)}#${launch}`,

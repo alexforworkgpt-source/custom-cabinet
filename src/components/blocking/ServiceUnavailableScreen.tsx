@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useBlockingStore } from '../../store/blocking';
 import { useAuthStore } from '../../store/auth';
-import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { pingBackend, hasEverReachedBackend } from '../../api/health';
 import { HEALTH } from '../../config/constants';
 import { getAndClearReturnUrl, tokenStorage } from '../../utils/token';
@@ -93,11 +92,8 @@ export default function ServiceUnavailableScreen() {
     };
   }, [recover]);
 
-  const screenRef = useFocusTrap<HTMLDivElement>(true, { lockScroll: false });
-
   return (
     <BlockingShell
-      screenRef={screenRef}
       titleId="service-unavailable-title"
       accent="warning"
       ariaLive="polite"

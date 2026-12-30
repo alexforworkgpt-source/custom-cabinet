@@ -3,7 +3,6 @@ import { usePlatform } from '@/platform';
 import { InfoIcon } from '@/components/icons';
 import { Button } from '@/components/primitives';
 import { useBlockingStore } from '../../store/blocking';
-import { useFocusTrap } from '../../hooks/useFocusTrap';
 import BlockingShell from './BlockingShell';
 
 /**
@@ -25,8 +24,6 @@ export default function AccountDeletedScreen() {
   const { t } = useTranslation();
   const { openTelegramLink } = usePlatform();
   const info = useBlockingStore((state) => state.accountDeletedInfo);
-  const screenRef = useFocusTrap<HTMLDivElement>(true, { lockScroll: false });
-
   const deepLink = info?.telegram_deep_link?.trim() || null;
   // Route through the platform adapter, not raw window.open. Inside the
   // Telegram WebView, window.open is intercepted by the client and the
@@ -48,7 +45,6 @@ export default function AccountDeletedScreen() {
 
   return (
     <BlockingShell
-      screenRef={screenRef}
       titleId="account-deleted-title"
       accent="warning"
       icon={<InfoIcon className="h-9 w-9" />}

@@ -1,11 +1,10 @@
 import { safeLocal } from '../utils/safeStorage';
 import { getApiErrorMessage } from '../utils/api-error';
-import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../store/auth';
-import { useBlockingStore } from '../store/blocking';
 import { subscriptionApi } from '../api/subscription';
 import { referralApi } from '../api/referral';
 import { balanceApi } from '../api/balance';
@@ -22,7 +21,10 @@ import StatsGrid from '../components/dashboard/StatsGrid';
 import { giftApi } from '../api/gift';
 import PendingGiftCard from '../components/dashboard/PendingGiftCard';
 import { API } from '../config/constants';
-import { ResponsiveOverlay } from '@/components/primitives/ResponsiveOverlay';
+import {
+  OverlayCoveredContext,
+  ResponsiveOverlay,
+} from '@/components/primitives/ResponsiveOverlay';
 import { getCabinetClosePath, getUserCabinetRouteState } from '@/utils/userCabinetRouteState';
 import { useFeatureFlags } from '@/hooks/useFeatureFlags';
 import { useTheme } from '@/hooks/useTheme';
@@ -72,7 +74,8 @@ export default function Dashboard() {
   const queryClient = useQueryClient();
   const { isCompleted: isOnboardingCompleted, complete: completeOnboarding } = useOnboarding();
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const blockingType = useBlockingStore((state) => state.blockingType);
+  const globalOverlayOpen = useContext(OverlayCoveredContext);
+  const dashboardCovered = Boolean(routeState.overlay || globalOverlayOpen);
   const [trialError, setTrialError] = useState<string | null>(null);
   const { referralEnabled, giftEnabled, referralReady, giftReady } = useFeatureFlags();
   const { isDark } = useTheme();
@@ -399,11 +402,11 @@ export default function Dashboard() {
 
   // Show onboarding for new users after data loads
   useEffect(() => {
-    if (!isOnboardingCompleted && showStats && !subLoading && !refLoading && !blockingType) {
+    if (!isOnboardingCompleted && showStats && !subLoading && !refLoading && !dashboardCovered) {
       const timer = setTimeout(() => setShowOnboarding(true), 500);
       return () => clearTimeout(timer);
     }
-  }, [isOnboardingCompleted, showStats, subLoading, refLoading, blockingType]);
+  }, [isOnboardingCompleted, showStats, subLoading, refLoading, dashboardCovered]);
 
   const onboardingSteps = useMemo(() => {
     type Placement = 'top' | 'bottom' | 'left' | 'right';
@@ -754,6 +757,7 @@ export default function Dashboard() {
       {/* Onboarding Tutorial */}
       {showOnboarding && (
         <Onboarding
+          paused={dashboardCovered}
           steps={onboardingSteps}
           onComplete={handleOnboardingComplete}
           onSkip={handleOnboardingComplete}

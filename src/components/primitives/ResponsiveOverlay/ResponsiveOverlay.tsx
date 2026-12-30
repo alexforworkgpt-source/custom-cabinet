@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../Dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../Sheet';
@@ -19,17 +19,23 @@ interface ResponsiveOverlayProps {
   panelClassName?: string;
 }
 
+export const OverlayCoveredContext = createContext(false);
+
 function useDesktopOverlay() {
+  const covered = useContext(OverlayCoveredContext);
   const [desktop, setDesktop] = useState(() =>
     typeof window === 'undefined' ? true : window.matchMedia('(min-width: 768px)').matches,
   );
 
   useEffect(() => {
+    // Swapping Sheet and Dialog remounts the lower layer and steals focus from the top one.
+    if (covered) return;
     const media = window.matchMedia('(min-width: 768px)');
     const update = () => setDesktop(media.matches);
+    update();
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
-  }, []);
+  }, [covered]);
 
   return desktop;
 }

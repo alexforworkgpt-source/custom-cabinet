@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { prepareAuthenticatedPage } from './cabinetTestHarness';
+import { mockTopUpNotification, prepareAuthenticatedPage } from './cabinetTestHarness';
 
 test('closes a contest game before returning from the section to Profile', async ({ page }) => {
   const { unexpectedApiRequests } = await prepareAuthenticatedPage(page, {
@@ -63,9 +63,16 @@ test('closes a poll before returning from the section to Profile', async ({ page
       },
     },
   });
+  const notify = await mockTopUpNotification(page);
   await page.goto('/polls');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Local question', { exact: true })).toBeVisible();
+  const confirmation = await notify();
+  await page.keyboard.press('Tab');
+  await expect(confirmation.getByRole('button', { name: 'Go to Balance' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirmation).toBeHidden();
   await expect(dialog.getByText('Local question', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).not.toBeVisible();

@@ -1,4 +1,6 @@
-import type { ReactNode, Ref } from 'react';
+import type { ReactNode } from 'react';
+import { useDialogFocusRestore } from '@/hooks/useDialogFocusRestore';
+import * as Dialog from '@radix-ui/react-dialog';
 import { motion } from 'framer-motion';
 import { scale, scaleTransition, slideUp, slideUpTransition } from '../motion/transitions';
 import { cn } from '@/lib/utils';
@@ -67,16 +69,13 @@ interface BlockingShellProps {
   pulse?: boolean;
   /** 'polite' for screens whose state changes (retry/error) should announce. */
   ariaLive?: 'polite' | 'off';
-  /** Focus-trap ref — owned by the caller so each screen keeps its own trap. */
-  screenRef: Ref<HTMLDivElement>;
 }
 
 /**
  * Shared premium shell for every full-screen blocking/status state: an opaque
  * dark canvas with a self-contained accent glow, a centered glass card, and a
- * gradient-ringed icon medallion. Replaces the old flat grey-circle + three
- * raw dots look. Behavior (focus trap, aria, actions) is supplied by each
- * screen; this component owns only the visual chrome.
+ * gradient-ringed icon medallion. Share the cabinet's modal stack so dialogs
+ * underneath cannot keep keyboard focus or intercept clicks.
  */
 export default function BlockingShell({
   titleId,
@@ -89,18 +88,17 @@ export default function BlockingShell({
   footer,
   pulse = false,
   ariaLive = 'off',
-  screenRef,
 }: BlockingShellProps) {
   const a = accentMap[accent];
+  const restoreFocus = useDialogFocusRestore();
 
-  return (
+  const screen = (
     <div
-      ref={screenRef}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby={titleId}
       tabIndex={-1}
-      className="fixed inset-0 z-[100] overflow-y-auto bg-dark-950"
+      className="fixed inset-0 z-[9999] overflow-y-auto bg-dark-950"
     >
       {/* Self-contained backdrop — accent glow behind the card. No app reveal:
           the canvas stays opaque so this remains a hard block. */}
@@ -160,11 +158,18 @@ export default function BlockingShell({
             </span>
           </motion.div>
 
-          <h1 id={titleId} className="font-display text-2xl font-bold tracking-tight text-dark-50">
-            {title}
-          </h1>
+          <Dialog.Title asChild>
+            <h1
+              id={titleId}
+              className="font-display text-2xl font-bold tracking-tight text-dark-50"
+            >
+              {title}
+            </h1>
+          </Dialog.Title>
           {description && (
-            <p className="mt-3 text-base leading-relaxed text-dark-400">{description}</p>
+            <Dialog.Description className="mt-3 text-base leading-relaxed text-dark-400">
+              {description}
+            </Dialog.Description>
           )}
 
           {children && <div className="mt-6 space-y-3 text-left">{children}</div>}
@@ -192,5 +197,24 @@ export default function BlockingShell({
         </motion.div>
       </div>
     </div>
+  );
+
+  return (
+    <Dialog.Root open>
+      <Dialog.Portal>
+        <Dialog.Overlay />
+        <Dialog.Content
+          asChild
+          onEscapeKeyDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onInteractOutside={(event) => event.preventDefault()}
+          {...restoreFocus}
+        >
+          {screen}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
