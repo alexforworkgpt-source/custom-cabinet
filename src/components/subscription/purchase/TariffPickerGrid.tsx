@@ -1,3 +1,4 @@
+import { Button } from '@/components/primitives/Button';
 import { tariffTrafficLabel } from '@/utils/tariffTrafficLabel';
 import { useTranslation } from 'react-i18next';
 import { BestValueBadge } from '../BestValueBadge';
@@ -7,7 +8,7 @@ import { useCurrency } from '../../../hooks/useCurrency';
 import { usePromoDiscount } from '../../../hooks/usePromoDiscount';
 import { getGlassColors } from '../../../utils/glassTheme';
 import { getDailyPriceQuote } from '../../../utils/pricing';
-import { needsTariff } from '../../../utils/legacySubscription';
+import { tariffAction, tariffCopiesEnabled } from './tariffAction';
 import { ArrowDownIcon, DevicesIcon, RestartIcon } from '@/components/icons';
 import type { Tariff, Subscription, PurchaseOptions } from '../../../types';
 
@@ -33,6 +34,8 @@ export interface TariffPickerGridProps {
   isTariffsMode: boolean;
   isMultiTariff: boolean;
   switchOnly?: boolean;
+  subscriptionId?: number;
+  onChooseCopy?: (tariff: Tariff, trigger: HTMLButtonElement) => void;
   onSelectTariff: (tariff: Tariff) => void;
   onSwitchTariff: (tariffId: number) => void;
 }
@@ -44,6 +47,8 @@ export function TariffPickerGrid({
   isTariffsMode,
   isMultiTariff,
   switchOnly = false,
+  subscriptionId,
+  onChooseCopy,
   onSelectTariff,
   onSwitchTariff,
 }: TariffPickerGridProps) {
@@ -54,6 +59,7 @@ export function TariffPickerGrid({
   const { formatAmount, currencySymbol } = useCurrency();
   const { activeDiscount, applyPromoDiscount } = usePromoDiscount();
 
+  const copiesEnabled = tariffCopiesEnabled(purchaseOptions);
   const formatPrice = (kopeks: number) =>
     kopeks === 0
       ? t('subscription.free', 'Бесплатно')
@@ -63,6 +69,7 @@ export function TariffPickerGrid({
     <>
       {/* Tariff Grid */}
       {!switchOnly &&
+        !copiesEnabled &&
         isMultiTariff &&
         purchaseOptions &&
         'all_tariffs_purchased' in purchaseOptions &&
@@ -92,8 +99,7 @@ export function TariffPickerGrid({
       <div className="grid auto-rows-fr grid-cols-1 gap-3 sm:grid-cols-2">
         {[...tariffs]
           .filter((tariff) => {
-            // In multi-tariff mode: hide already purchased tariffs
-            if (isMultiTariff && tariff.is_purchased) return false;
+            if (isMultiTariff && tariff.is_purchased && !copiesEnabled) return false;
             if (subscription?.is_trial && tariff.name.toLowerCase().includes('trial')) {
               return false;
             }
@@ -107,30 +113,17 @@ export function TariffPickerGrid({
             return 0;
           })
           .map((tariff) => {
-            const isCurrentTariff = tariff.is_current || tariff.id === subscription?.tariff_id;
-            const isSubscriptionExpired =
-              isTariffsMode &&
-              purchaseOptions &&
-              'subscription_is_expired' in purchaseOptions &&
-              purchaseOptions.subscription_is_expired === true;
-            // Free (0₽) source tariff: the backend blocks the prorated switch
-            // (free_tariff_cannot_switch) — offer the purchase flow instead.
-            const isOnFreeTariff =
-              isTariffsMode &&
-              purchaseOptions &&
-              'subscription_on_free_tariff' in purchaseOptions &&
-              purchaseOptions.subscription_on_free_tariff === true;
-            const canSwitch =
-              switchOnly ||
-              (!isMultiTariff &&
-                subscription &&
-                subscription.tariff_id &&
-                !isCurrentTariff &&
-                !subscription.is_trial &&
-                !isSubscriptionExpired &&
-                !isOnFreeTariff &&
-                (subscription.is_active || subscription.is_limited));
-            const isLegacySubscription = needsTariff(subscription);
+            const action = switchOnly
+              ? 'switch'
+              : tariffAction({
+                  tariff,
+                  subscription,
+                  purchaseOptions,
+                  isTariffsMode,
+                  isMultiTariff,
+                  subscriptionId,
+                });
+            const isCurrentTariff = action === 'extend' || action === 'current-daily';
             const dailyQuote = getDailyPriceQuote(tariff, activeDiscount);
             const firstPeriod = tariff.periods[0];
             const quote =
@@ -173,8 +166,14 @@ export function TariffPickerGrid({
                       </div>
                     )}
                   </div>
-                  {isCurrentTariff && (
-                    <span className="badge-success text-xs">{t('subscription.currentTariff')}</span>
+                  {action === 'chooseCopy' ? (
+                    <span className="badge-success text-xs">{t('subscription.copies.owned')}</span>
+                  ) : (
+                    isCurrentTariff && (
+                      <span className="badge-success text-xs">
+                        {t('subscription.currentTariff')}
+                      </span>
+                    )
                   )}
                 </div>
                 {tariff.is_highlighted && !isCurrentTariff && (
@@ -222,8 +221,18 @@ export function TariffPickerGrid({
 
                 {/* Action Buttons */}
                 <div className="mt-2 flex gap-2">
-                  {!switchOnly && isCurrentTariff ? (
-                    subscription?.is_daily ? (
+                  {action === 'chooseCopy' ? (
+                    <Button
+                      type="button"
+                      variant="legacyPrimary"
+                      className="h-auto flex-1 whitespace-normal py-2 text-sm"
+                      disabled={!onChooseCopy}
+                      onClick={(event) => onChooseCopy?.(tariff, event.currentTarget)}
+                    >
+                      {t('subscription.copies.choose')}
+                    </Button>
+                  ) : isCurrentTariff ? (
+                    action === 'current-daily' ? (
                       <div className="flex-1 py-2 text-center text-sm text-dark-500">
                         {t('subscription.currentTariff')}
                       </div>
@@ -235,14 +244,14 @@ export function TariffPickerGrid({
                         {t('subscription.extend')}
                       </button>
                     )
-                  ) : !switchOnly && isLegacySubscription ? (
+                  ) : action === 'moveToTariff' ? (
                     <button
                       onClick={() => onSelectTariff(tariff)}
                       className="btn-primary flex-1 py-2 text-sm"
                     >
                       {t('subscription.cta.moveToTariff')}
                     </button>
-                  ) : canSwitch ? (
+                  ) : action === 'switch' ? (
                     <button
                       onClick={() => onSwitchTariff(tariff.id)}
                       className="btn-secondary flex-1 py-2 text-sm"

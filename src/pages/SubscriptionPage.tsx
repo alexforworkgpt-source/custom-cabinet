@@ -1,3 +1,4 @@
+import { subscriptionLabel, subscriptionCopyId } from '@/utils/subscriptionLabel';
 import { useEffect, useRef } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -98,7 +99,10 @@ export default function SubscriptionPage() {
         restoreFocusTo={deviceTrigger.current}
       >
         <DeviceLimitPanel
-          subscriptionName={current?.tariff_name || t('subscription.title')}
+          subscriptionName={subscriptionLabel(
+            current?.tariff_name || t('subscription.title'),
+            subscriptionCopyId(id, list.data?.subscriptions),
+          )}
           deviceLimit={current?.device_limit ?? 0}
           connectedDevices={devices.data?.total}
           isTrial={current?.is_trial ?? false}

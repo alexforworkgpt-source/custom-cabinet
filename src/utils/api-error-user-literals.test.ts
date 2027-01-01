@@ -63,8 +63,19 @@ for (const [language, resource] of Object.entries({ ru, en, zh, fa })) {
     });
   });
 }
-it('has ninety distinct exact messages and translation keys', () => {
-  expect(USER_ERROR_LITERAL_KEYS).toHaveLength(90);
-  expect(new Set(USER_ERROR_LITERAL_KEYS.map(([raw]) => raw)).size).toBe(90);
-  expect(new Set(USER_ERROR_LITERAL_KEYS.map(([, key]) => key)).size).toBe(90);
+it('has ninety-five distinct exact messages and translation keys', () => {
+  expect(USER_ERROR_LITERAL_KEYS).toHaveLength(95);
+  expect(new Set(USER_ERROR_LITERAL_KEYS.map(([raw]) => raw)).size).toBe(95);
+  expect(new Set(USER_ERROR_LITERAL_KEYS.map(([, key]) => key)).size).toBe(95);
+});
+
+it('translates user errors introduced by the current contract', async () => {
+  const translation = ru;
+  const i18n = createInstance();
+  await i18n.init({ lng: 'ru', resources: { ru: { translation } } });
+  const literal = 'Attachment not found, upload it again';
+  const failure = { isAxiosError: true, response: { status: 400, data: { detail: literal } } };
+  expect(getLocalizedApiErrorMessage(failure, 'fallback', i18n.t)).toBe(
+    translation.apiErrors.user094,
+  );
 });

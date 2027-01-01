@@ -1,3 +1,6 @@
+import { useGiftActivation } from '@/hooks/useGiftActivation';
+import { TariffChoicePrompt } from '@/components/subscription/TariffChoicePrompt';
+import { useAuthStore } from '@/store/auth';
 import { uiLocale } from '@/utils/uiLocale';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -13,7 +16,9 @@ import {
   scanWithTelegram,
   type Html5QrcodeInstance,
 } from '@/utils/qrScanner';
-import { brandingApi, type TelegramWidgetConfig } from '../api/branding';
+import { GiftShareUnavailable } from '@/components/subscription/GiftShareUnavailable';
+import { GiftShareFields } from '@/components/subscription/GiftShareFields';
+import { useGiftShare } from '@/hooks/useGiftShare';
 import type {
   GiftConfig,
   GiftTariff,
@@ -26,7 +31,6 @@ import type {
 
 import { cn } from '../lib/utils';
 import { copyToClipboard } from '../utils/clipboard';
-import { buildGiftClaimArtifacts } from '../utils/giftShare';
 import { getApiErrorMessage } from '../utils/api-error';
 import { formatPrice } from '../utils/format';
 import { pickBestValue } from '../utils/bestValue';
@@ -742,17 +746,30 @@ function BuyTabContent({
   );
 }
 
-function ActivateTabContent({ initialCode }: { initialCode?: string | null }) {
+function ActivateTabContent({
+  activation,
+  code,
+  setCode,
+}: {
+  activation: ReturnType<typeof useGiftActivation>;
+  code: string;
+  setCode: (value: string) => void;
+}) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const [code, setCode] = useState(initialCode ?? '');
+  const {
+    activate,
+    busy,
+    result,
+    choice,
+    error: activationError,
+    cancel,
+    canActivate,
+  } = activation;
 
-  // Sync when initialCode changes (e.g. URL param update while tab is active)
-  useEffect(() => {
-    if (initialCode) setCode(initialCode);
-  }, [initialCode]);
-  const [activateError, setActivateError] = useState<string | null>(null);
+  const [scanError, setActivateError] = useState<string | null>(null);
+  const activateError = scanError ?? activationError;
   const [scanning, setScanning] = useState(false);
+  const canSubmit = !scanning && canActivate(code.trim());
   const scannerRef = useRef<Html5QrcodeInstance | null>(null);
 
   const stopScan = useCallback(() => {
@@ -829,32 +846,26 @@ function ActivateTabContent({ initialCode }: { initialCode?: string | null }) {
     }
   }, [applyScannedCode, stopScan, t]);
 
-  const activateMutation = useMutation({
-    mutationFn: (giftCode: string) => giftApi.activateGiftCode(giftCode),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['gift-received'] });
-      queryClient.invalidateQueries({ queryKey: ['gift-sent'] });
-      queryClient.invalidateQueries({ queryKey: ['balance'] });
-    },
-    onError: (err) => {
-      const raw = getApiErrorMessage(err, '');
-      const msg =
-        raw === 'Cannot activate your own gift'
-          ? t('gift.activateSelfError')
-          : raw || t('gift.activateError');
-      setActivateError(msg);
-    },
-  });
-
   const handleActivate = () => {
-    const trimmed = code.trim();
-    if (!trimmed || activateMutation.isPending) return;
+    if (!canSubmit) return;
     setActivateError(null);
-    activateMutation.mutate(trimmed);
+    void activate(code.trim());
   };
 
-  if (activateMutation.isSuccess && activateMutation.data) {
-    const result = activateMutation.data;
+  if (choice)
+    return (
+      <div className="flex justify-center py-8">
+        <TariffChoicePrompt
+          name={null}
+          subscriptions={choice.items}
+          busy={busy}
+          onAnswer={(answer) => activate(choice.code, answer)}
+          onCancel={cancel}
+        />
+      </div>
+    );
+
+  if (result) {
     return (
       <div className="flex flex-col items-center gap-4 py-12 text-center">
         <div className="flex h-16 w-16 items-center justify-center rounded-full bg-accent-500/20">
@@ -887,7 +898,9 @@ function ActivateTabContent({ initialCode }: { initialCode?: string | null }) {
         <input
           type="text"
           value={code}
+          disabled={busy}
           onChange={(e) => {
+            cancel();
             setCode(e.target.value);
             setActivateError(null);
           }}
@@ -901,7 +914,7 @@ function ActivateTabContent({ initialCode }: { initialCode?: string | null }) {
         <button
           type="button"
           onClick={handleScan}
-          disabled={scanning}
+          disabled={scanning || busy}
           className="mt-3 w-full rounded-2xl border border-dark-700/50 px-6 py-3 text-sm font-medium text-dark-200 transition-colors hover:bg-dark-800/50 disabled:opacity-50"
         >
           {scanning ? t('gift.scanInProgress') : t('gift.scanButton')}
@@ -941,15 +954,15 @@ function ActivateTabContent({ initialCode }: { initialCode?: string | null }) {
       <button
         type="button"
         onClick={handleActivate}
-        disabled={!code.trim() || activateMutation.isPending}
+        disabled={!canSubmit}
         className={cn(
           'w-full max-w-sm rounded-2xl px-6 py-4 text-base font-semibold transition-all duration-200',
-          code.trim() && !activateMutation.isPending
+          canSubmit
             ? 'bg-accent-500 text-on-accent shadow-lg shadow-accent-500/25 hover:bg-accent-400 active:scale-[0.98]'
             : 'cursor-not-allowed bg-dark-800 text-dark-500',
         )}
       >
-        {activateMutation.isPending ? (
+        {busy ? (
           <div className="mx-auto h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
         ) : (
           t('gift.activateButton')
@@ -984,53 +997,34 @@ function CopiedToast({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
-function SentGiftCard({ gift }: { gift: SentGift }) {
+function SentGiftCard({
+  gift,
+  refresh,
+  busy,
+}: {
+  gift: SentGift;
+  refresh: () => void;
+  busy: boolean;
+}) {
   const { t } = useTranslation();
   const [showToast, setShowToast] = useState(false);
 
-  // Runtime bot username (env var is only a fallback) so the "activate via bot"
-  // line never silently disappears when VITE_TELEGRAM_BOT_USERNAME is unset.
-  const { data: widgetConfig } = useQuery<TelegramWidgetConfig>({
-    queryKey: ['telegram-widget-config'],
-    queryFn: brandingApi.getTelegramWidgetConfig,
-    staleTime: 60000,
-  });
-  const botUsername =
-    widgetConfig?.bot_username || import.meta.env.VITE_TELEGRAM_BOT_USERNAME || '';
-
-  const artifacts = buildGiftClaimArtifacts(gift, {
-    botUsername,
-    origin: window.location.origin,
-  });
-  const giftCode = artifacts.code;
+  const { code: giftCode, botLink, cabinetLink, message } = useGiftShare(gift);
   const isActivated = isGiftActivated(gift);
-  const isAvailable = !isActivated && isGiftAvailable(gift.status);
+  const isAvailable = !gift.refunded && !isActivated && isGiftAvailable(gift.status);
 
-  const statusText = isActivated
-    ? t('gift.statusActivated')
-    : isAvailable
-      ? t('gift.statusAvailable')
-      : t(getGiftStatusKey(gift.status));
-
-  const buildShareMessage = useCallback(() => {
-    // Literal "GIFT_" prefix: Telegram forwards the start param to the bot
-    // verbatim (no URL-decoding), so the previously-encoded "%5F" never matched
-    // the bot's `start_parameter.startswith('GIFT_')` handler.
-    return [
-      t('gift.shareText'),
-      '',
-      artifacts.botLink ? `${t('gift.shareModalActivateVia')} ${artifacts.botLink}` : null,
-      `${t('gift.shareModalActivateViaCabinet')} ${artifacts.cabinetLink}`,
-    ]
-      .filter(Boolean)
-      .join('\n');
-  }, [artifacts.botLink, artifacts.cabinetLink, t]);
+  const statusText = gift.refunded
+    ? t('landing.purchaseRefunded')
+    : isActivated
+      ? t('gift.statusActivated')
+      : isAvailable
+        ? t('gift.statusAvailable')
+        : t(getGiftStatusKey(gift.status));
 
   const handleShare = useCallback(async () => {
-    const message = buildShareMessage();
     await copyToClipboard(message);
     setShowToast(true);
-  }, [buildShareMessage]);
+  }, [message]);
 
   const handleDismissToast = useCallback(() => setShowToast(false), []);
 
@@ -1063,26 +1057,25 @@ function SentGiftCard({ gift }: { gift: SentGift }) {
       </p>
 
       {/* Gift code + actions (only when not activated) */}
-      {!isActivated && (
-        <>
-          {/* Gift code display */}
-          <div className="mb-3 rounded-xl bg-dark-800/80 px-4 py-4 text-center">
-            <p className="break-all font-mono text-sm font-bold tracking-wider text-accent-400">
-              {giftCode}
-            </p>
-          </div>
-
-          {/* Share button — copies message and shows toast */}
-          <button
-            type="button"
-            onClick={handleShare}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent-500 px-4 py-3 text-sm font-bold uppercase tracking-wider text-on-accent transition-colors hover:bg-accent-400 active:scale-[0.98]"
-          >
-            <ExportIcon className="h-4 w-4" />
-            {t('gift.shareGift')}
-          </button>
-        </>
-      )}
+      {isAvailable &&
+        (!giftCode && !botLink && !cabinetLink ? (
+          <GiftShareUnavailable refresh={refresh} busy={busy} />
+        ) : (
+          <>
+            <div className="mb-3">
+              <GiftShareFields code={giftCode} botLink={botLink} cabinetLink={cabinetLink} />
+            </div>
+            {/* Share button — copies message and shows toast */}
+            <button
+              type="button"
+              onClick={handleShare}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent-500 px-4 py-3 text-sm font-bold uppercase tracking-wider text-on-accent transition-colors hover:bg-accent-400 active:scale-[0.98]"
+            >
+              <ExportIcon className="h-4 w-4" />
+              {t('gift.shareGift')}
+            </button>
+          </>
+        ))}
 
       {/* Activated by */}
       {isActivated && gift.activated_by_username && (
@@ -1158,6 +1151,8 @@ function MyGiftsTabContent() {
     data: sentGifts,
     isLoading: sentLoading,
     error: sentError,
+    refetch: refreshSent,
+    isFetching: refreshingSent,
   } = useQuery({
     queryKey: ['gift-sent'],
     queryFn: giftApi.getSentGifts,
@@ -1229,7 +1224,12 @@ function MyGiftsTabContent() {
           </h2>
           <div className="space-y-3">
             {activeGifts.map((gift) => (
-              <SentGiftCard key={gift.token} gift={gift} />
+              <SentGiftCard
+                key={gift.token}
+                gift={gift}
+                refresh={() => void refreshSent()}
+                busy={refreshingSent}
+              />
             ))}
           </div>
         </div>
@@ -1243,7 +1243,12 @@ function MyGiftsTabContent() {
           </h2>
           <div className="space-y-3">
             {activatedGifts.map((gift) => (
-              <SentGiftCard key={gift.token} gift={gift} />
+              <SentGiftCard
+                key={gift.token}
+                gift={gift}
+                refresh={() => void refreshSent()}
+                busy={refreshingSent}
+              />
             ))}
           </div>
         </div>
@@ -1273,8 +1278,19 @@ const tabContentVariants = {
 };
 
 export default function GiftSubscription() {
-  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
+  const userId = useAuthStore((state) => state.user?.id);
+  return (
+    <GiftSubscriptionContent
+      key={JSON.stringify([userId, searchParams.get('code')])}
+      searchParams={searchParams}
+    />
+  );
+}
+
+function GiftSubscriptionContent({ searchParams }: { searchParams: URLSearchParams }) {
+  const { t } = useTranslation();
+  const activation = useGiftActivation();
 
   // Прогреваем кэш курсов валют для formatPrice (см. QuickPurchase).
   useCurrency();
@@ -1284,6 +1300,7 @@ export default function GiftSubscription() {
   const rawCode = searchParams.get('code');
   // Strip GIFT- or GIFT_ prefix if user pasted the full display code
   const urlCode = rawCode?.replace(/^GIFT[-_]/i, '') ?? rawCode;
+  const [code, setCode] = useState(urlCode ?? '');
   const [activeTab, setActiveTab] = useState<TabId>(
     urlTab === 'activate' || urlTab === 'myGifts' ? urlTab : 'buy',
   );
@@ -1365,7 +1382,13 @@ export default function GiftSubscription() {
                 id={`tab-${tab.id}`}
                 aria-selected={activeTab === tab.id}
                 aria-controls={`tabpanel-${tab.id}`}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  if (activeTab === 'activate' && tab.id !== 'activate' && activation.result) {
+                    activation.dismissSuccess();
+                    setCode('');
+                  }
+                  setActiveTab(tab.id);
+                }}
                 className={cn(
                   'flex-1 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200',
                   activeTab === tab.id
@@ -1395,7 +1418,9 @@ export default function GiftSubscription() {
             {activeTab === 'buy' && (
               <BuyTabContent config={config} onPurchaseComplete={() => setActiveTab('myGifts')} />
             )}
-            {activeTab === 'activate' && <ActivateTabContent initialCode={urlCode} />}
+            {activeTab === 'activate' && (
+              <ActivateTabContent activation={activation} code={code} setCode={setCode} />
+            )}
             {activeTab === 'myGifts' && <MyGiftsTabContent />}
           </motion.div>
         </AnimatePresence>

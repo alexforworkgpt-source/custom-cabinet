@@ -193,11 +193,10 @@ test('a contest game keeps the global panel out of the action and restores it on
   await expect(page.getByText('Local game instructions', { exact: true })).toBeVisible();
   if ((page.viewportSize()?.width ?? 1280) < 1024)
     await expect(mainNavigation(page)).toHaveCount(0);
-  await page
-    .getByRole('heading', { name: 'Navigation game', level: 2 })
-    .locator('..')
-    .getByRole('button')
-    .click();
+  const game = page.getByRole('dialog', { name: 'Navigation game' });
+  await game.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(game).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeFocused();
   await expect(mainNavigation(page)).toBeVisible();
   expect([...fixture.unexpectedApiRequests]).toEqual([]);
 });

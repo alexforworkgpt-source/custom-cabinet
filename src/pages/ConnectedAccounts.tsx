@@ -1,3 +1,5 @@
+import { tokenStorage } from '../utils/token';
+import { ExternalLinkConfirm } from '../components/ExternalLinkConfirm';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,9 +18,11 @@ import { getErrorDetail, saveLinkOAuthState } from '../utils/oauth';
 import { getApiErrorMessage } from '../utils/api-error';
 import { getTelegramInitData } from '../hooks/useTelegramSDK';
 import { usePlatform, useIsTelegram } from '@/platform/hooks/usePlatform';
-import { useAuthStore } from '../store/auth';
-import { isValidEmail } from '../utils/validation';
+import { applyReissuedSession, useAuthStore } from '../store/auth';
+import { isPasswordTooLong, isValidEmail } from '../utils/validation';
 import type { LinkedProvider } from '../types';
+import { emailProofState } from '../utils/emailProof';
+import LogoutAllSessions from './LogoutAllSessions';
 import EmailAccountManagement from './EmailAccountManagement';
 import { WebBackButton } from '@/components/WebBackButton';
 
@@ -315,8 +319,24 @@ export default function ConnectedAccounts() {
   const [confirmingUnlink, setConfirmingUnlink] = useState<string | null>(null);
   const [emailActionContainer, setEmailActionContainer] = useState<HTMLDivElement | null>(null);
   const [linkingProvider, setLinkingProvider] = useState<string | null>(null);
-  const [waitingExternalLink, setWaitingExternalLink] = useState(false);
-  const pendingLinkProvider = useRef<string | null>(null);
+  const linkTrigger = useRef<HTMLButtonElement>(null);
+  const [externalState, setExternalState] = useState<{
+    state: string;
+    expiresAt: number;
+    session: AbortSignal;
+  } | null>(null);
+  const waitingExternalLink = externalState !== null;
+  const closeExternalLink = useCallback(() => setExternalState(null), []);
+  useEffect(() => {
+    if (!externalState) return;
+    const signal = externalState.session;
+    if (signal.aborted) {
+      closeExternalLink();
+      return;
+    }
+    signal.addEventListener('abort', closeExternalLink);
+    return () => signal.removeEventListener('abort', closeExternalLink);
+  }, [externalState, closeExternalLink]);
   const blurTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // Email linking inline form state
@@ -353,38 +373,22 @@ export default function ConnectedAccounts() {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['linked-providers'],
     queryFn: () => authApi.getLinkedProviders(),
-    refetchOnWindowFocus: true,
-    // Poll every 5s while waiting for external browser OAuth to complete
-    refetchInterval: waitingExternalLink ? 5000 : false,
+    refetchOnWindowFocus: !waitingExternalLink,
   });
-
-  // Stop polling after 90 seconds with timeout feedback
-  useEffect(() => {
-    if (!waitingExternalLink) return;
-    const timeout = setTimeout(() => {
-      setWaitingExternalLink(false);
-      pendingLinkProvider.current = null;
-      // Final refresh in case link succeeded during the last polling interval
-      queryClient.invalidateQueries({ queryKey: ['linked-providers'] });
-      showToast({ type: 'warning', message: t('profile.accounts.pollingTimeout') });
-    }, 90_000);
-    return () => clearTimeout(timeout);
-  }, [waitingExternalLink, showToast, t, queryClient]);
-
-  // Detect successful external link: stop polling when the target provider becomes linked
-  useEffect(() => {
-    if (!waitingExternalLink || !data || !pendingLinkProvider.current) return;
-    const target = data.providers.find((p) => p.provider === pendingLinkProvider.current);
-    if (target?.linked) {
-      setWaitingExternalLink(false);
-      pendingLinkProvider.current = null;
-      showToast({ type: 'success', message: t('profile.accounts.linkSuccess') });
-    }
-  }, [data, waitingExternalLink, showToast, t]);
 
   const unlinkMutation = useMutation({
     mutationFn: (provider: string) => authApi.unlinkProvider(provider),
-    onSuccess: () => {
+    onMutate: () => tokenStorage.sessionSignal,
+    onSuccess: async (response, _provider, signal) => {
+      if (signal.aborted) return;
+      if (!response.success) {
+        showToast({ type: 'error', message: t('profile.accounts.unlinkError') });
+        return;
+      }
+      applyReissuedSession(response.session);
+      const current = tokenStorage.sessionSignal;
+      await useAuthStore.getState().refreshUser();
+      if (current.aborted) return;
       queryClient.invalidateQueries({ queryKey: ['linked-providers'] });
       showToast({
         type: 'success',
@@ -487,6 +491,11 @@ export default function ConnectedAccounts() {
       setEmailError(t('profile.invalidEmail'));
       return;
     }
+    if (isPasswordTooLong(emailPassword)) {
+      setEmailError(t('auth.passwordTooLong'));
+      return;
+    }
+
     if (!emailPassword || emailPassword.length < 8) {
       setEmailError(t('profile.passwordMinLength'));
       return;
@@ -508,8 +517,13 @@ export default function ConnectedAccounts() {
   const handleLinkOAuth = async (provider: string) => {
     if (linkingProvider) return;
     setLinkingProvider(provider);
+    const session = tokenStorage.sessionSignal;
     try {
       const { authorize_url, state } = await authApi.linkProviderInit(provider);
+      if (session.aborted) {
+        setLinkingProvider(null);
+        return;
+      }
       if (!authorize_url || !state) {
         throw new Error('Invalid response from server');
       }
@@ -528,16 +542,11 @@ export default function ConnectedAccounts() {
       if (inTelegram) {
         // Mini App: open in external browser to avoid WebView OAuth restrictions.
         // The callback will use server-complete flow (auth via state token, no JWT).
+        // The WebView can be suspended as soon as the browser opens.
+        const expiresAt = Date.now() + 10 * 60 * 1000;
         platform.openLink(authorize_url);
         setLinkingProvider(null);
-        // Track which provider we're waiting to become linked
-        pendingLinkProvider.current = provider;
-        // Start polling for linked providers (external browser has no way to notify Mini App)
-        setWaitingExternalLink(true);
-        showToast({
-          type: 'info',
-          message: t('profile.accounts.continueInBrowser'),
-        });
+        setExternalState({ state, expiresAt, session });
       } else {
         // Regular browser: navigate within the same tab.
         // Save state in sessionStorage for the callback page to verify.
@@ -637,7 +646,10 @@ export default function ConnectedAccounts() {
           size="sm"
           disabled={linkingProvider !== null || waitingExternalLink}
           loading={linkingProvider === provider.provider}
-          onClick={() => handleLink(provider.provider)}
+          onClick={(event) => {
+            linkTrigger.current = event.currentTarget;
+            void handleLink(provider.provider);
+          }}
         >
           {t('profile.accounts.link')}
         </Button>
@@ -652,6 +664,14 @@ export default function ConnectedAccounts() {
     // runs once on mount, so provider cards arriving from the API later would
     // otherwise stay stuck at their initial variant (opacity 0) after a hard refresh
     <PageEntrance key={isLoading ? 'loading' : 'ready'} className="space-y-6">
+      {externalState && (
+        <ExternalLinkConfirm
+          trigger={linkTrigger}
+          linkState={externalState.state}
+          expiresAt={externalState.expiresAt}
+          onClose={closeExternalLink}
+        />
+      )}
       {/* Page title */}
       <div className="flex items-start gap-3">
         <WebBackButton to="/profile" inPageHeading />
@@ -735,8 +755,8 @@ export default function ConnectedAccounts() {
               (user?.email || provider.identifier) && (
                 <EmailAccountManagement
                   email={user?.email || provider.identifier || ''}
-                  verified={user?.email_verified ?? false}
-                  verificationEnabled={isEmailVerificationEnabled}
+                  proof={user ? emailProofState(user) : 'none'}
+                  verificationEnabled={isEmailAuthEnabled && isEmailVerificationEnabled}
                   actionContainer={emailActionContainer}
                 />
               )}
@@ -874,6 +894,9 @@ export default function ConnectedAccounts() {
           </Card>
         </motion.div>
       ))}
+      <motion.div variants={fadeIn}>
+        <LogoutAllSessions />
+      </motion.div>
     </PageEntrance>
   );
 }

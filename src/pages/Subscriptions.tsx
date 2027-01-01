@@ -1,3 +1,4 @@
+import { subscriptionCopyId } from '@/utils/subscriptionLabel';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate } from 'react-router';
@@ -223,6 +224,7 @@ export default function Subscriptions() {
             <SubscriptionListCard
               key={sub.id}
               subscription={sub}
+              copyId={subscriptionCopyId(sub.id, subscriptions)}
               onClick={() =>
                 navigate(`/subscriptions/${sub.id}`, { state: { backTo: '/subscriptions' } })
               }

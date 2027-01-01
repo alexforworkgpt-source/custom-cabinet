@@ -85,30 +85,52 @@ This is a single-context project. Read `CONTEXT.md` and the consumer rules in
 `docs/agents/domain.md`; record future architectural decisions under
 `docs/adr/`.
 
-#### Automatic triggers
+#### Выбор скиллов Matt Pocock
 
-- `diagnose`: use automatically when the user reports broken, failing, incorrect, slow, hanging, or inconsistent behavior. Follow reproduce → minimise → hypothesise → instrument → fix → regression-test. For a trivial, already-proven typo, a full diagnosis loop is unnecessary.
-- `tdd`: use automatically for financial calculations, Accounting Core rules, sync behavior, data transformations, bug fixes with regression risk, and other testable domain behavior. Start with a failing test, then implement and refactor. Skip only for documentation-only, styling-only, generated configuration, or infrastructure changes where a meaningful pre-implementation test is not practical; still add the strongest available verification.
-- `triage`: use automatically when creating or reviewing bugs, feature requests, incomplete reports, or work items; when deciding whether an issue needs information, is ready for an agent/human, or should be rejected; and when updating local issue workflow state.
-- `grill-with-docs`: use when a plan or feature still contains unresolved domain terms, business rules, boundaries, or hard-to-reverse architectural choices. Ask one question at a time and update `CONTEXT.md` or ADRs as decisions are resolved. Do not use it for routine implementation of an already approved issue.
-- `grill-me`: use when the user asks to stress-test a plan but does not want project documentation updated inline. Prefer `grill-with-docs` when the decisions belong in this repository.
-- `to-prd`: use when a sufficiently resolved conversation, plan, or feature brief should become a formal PRD. Synthesize existing decisions without restarting discovery or interviewing the user again.
-- `to-issues`: use after a PRD or implementation plan is approved and needs to be decomposed into dependency-ordered, independently deliverable vertical slices. Present the proposed breakdown for approval before publishing issues.
-- `prototype`: use before committing to an uncertain interaction, state machine, data model, or UI direction when a throwaway implementation can answer the question faster than discussion. Do not treat prototype code as production code or silently merge it into the product.
-- `improve-codebase-architecture`: use when the user asks for architectural improvement, refactoring opportunities, reduced coupling, deeper modules, better testability, or easier agent navigation. Ground recommendations in `CONTEXT.md` and ADRs rather than generic patterns.
-- `zoom-out`: use when a code area is unfamiliar or a local change cannot be evaluated safely without mapping its callers, dependencies, and domain role. Explore one abstraction level higher before editing.
-- `handoff`: use when work must continue in another session or agent. Save a compact handoff in the OS temporary directory, reference existing artifacts instead of duplicating them, suggest relevant skills, and redact secrets.
-- `setup-matt-pocock-skills`: use only when this repository's issue tracker, triage vocabulary, or domain-document layout is missing or intentionally changing. Do not rerun it for ordinary tasks now that setup is complete.
+Читай `AGENTS.md` целевого проекта и `SKILL.md` выбранного скилла
+`mattpocock-skills:<имя>`. В незнакомом коде изучи вызовы и зависимости.
 
-#### Workflow combinations
+- `diagnosing-bugs` — сбой, замедление или нестабильность. Воспроизведи
+  симптом, сузь пример, докажи причину. Для явной опечатки сократи цикл.
+- `tdd` — расчёты, бизнес-правила, синхронизация, преобразования данных
+  и другие проверяемые изменения поведения. На согласованном интерфейсе
+  сначала один падающий тест, затем минимальная правка. Для бага используй
+  тест из диагностики и повтори исходный сценарий. Если тест невозможен,
+  объясни причину и проверь результат другим способом.
+- `prototype` — изолированный эксперимент для спорного интерфейса или логики.
+  Соблюдай правила мокапов проекта. Переноси только одобренное решение,
+  проверяй интерфейс в браузере.
+- `codebase-design` — границы модуля, его интерфейс и тестируемость.
+- `code-review` — по запросу на ревью изменений. Назови базу сравнения,
+  отдельно оцени соблюдение стандартов и выполнение требований задачи.
+- `grilling` — по просьбе критически разобрать план сначала прочитай
+  `SKILL.md` скилла и сам выясни доступные факты. Здесь действует свой
+  формат раунда с приоритетом над шаблоном и группировкой из скилла.
+  Отправь только две строки без заголовков и списков. В первой строке
+  дай одну рекомендацию с краткой причиной. Во второй задай ровно один
+  вопрос по этому решению и остановись. Следующий вопрос, даже независимый,
+  задай только после ответа пользователя.
+- `domain-modeling` — уточнение терминов и запись принятых решений.
+  Следуй `docs/agents/domain.md`, если он есть. Сохраняй действующий
+  `CONTEXT.md` и порядок ведения ADR. Не создавай второй словарь.
+- `writing-for-agents` — изменение инструкций для агентов или скиллов.
+- `research` — отдельное исследование с первоисточниками и Markdown-отчётом.
+- `pr` — черновик описания Pull Request с проверками и рисками.
+- `wizard` — пошаговый скрипт для действий, доступных только человеку.
+  Согласуй этапы заранее. Секреты в чат не выводи.
 
-- Bug report: `diagnose`, then `tdd` for the regression fix, then `triage` if an issue must be created or updated.
-- New business rule: `grill-with-docs` if unresolved; once approved, `tdd` for implementation.
-- New substantial feature: `grill-with-docs` when needed → `to-prd` → `to-issues` → implement each AFK issue with `tdd` where applicable.
-- Uncertain UI direction: `prototype` first; after approval, implement with the design tooling below and verify in a browser.
-- Architecture review: `zoom-out` to map the area when necessary, then `improve-codebase-architecture` for concrete recommendations.
+Скиллы с `allow_implicit_invocation: false` запускает пользователь.
+Обычные запросы выполняй напрямую по правилам проекта.
 
-These triggers are defaults, not ceremony. Choose the smallest workflow that materially improves correctness, clarity, or handoff quality.
+Для спецификаций и задач проверь трекер и метки целевого проекта
+в `docs/agents/`, если они настроены. До создания задач по плану согласуй
+разбивку и зависимости.
+
+Для передачи работы в другой чат сохрани в `%TEMP%` сводку с датой,
+ссылками, проверками и следующим шагом. Удали из неё секреты.
+
+Ревью само по себе допускает только чтение. Скилл не даёт разрешения
+на коммит, слияние, публикацию, внешние изменения, Release или production.
 
 
 
@@ -165,21 +187,43 @@ Vite проксирует `/api` и `/health` на `http://localhost:8080`. На
 Playwright сам запускает Vite на `http://localhost:4173` и подменяет API
 тестовыми ответами.
 
+**Единая база Custom Cabinet.** Перед изменением кабинета, созданием прототипа
+или запуском мокапа сверь последний опубликованный стабильный cabinet-v*
+по дате публикации в GitHub Releases (исключи draft и prerelease) и SHA тега
+в origin. Одного /latest, package.json, имени ветки или занятого порта недостаточно.
+Если сверка недоступна, укажи последнюю подтверждённую базу и ограничение.
+
+1. В custom-cabinet проверь Git HEAD, локальные изменения, файлы вне Git и
+   выбранный релиз. Перед переносом сохрани их копию. Сохрани доработки поверх
+   релиза, проверь спорные места и не затирай рабочие файлы чистым архивом.
+2. Рабочая версия, обычный мокап и прототип должны использовать одни исходники
+   с локальными доработками, lockfile и параметры сборки Release Bundle, включая
+   VITE_UPSTREAM_BOT_SHA. Изолируй только экспериментальные изменения прототипа.
+   Чистый архив используй отдельно для сверки или по явной просьбе.
+3. Перед показом проверь тег, SHA, совпадение исходников вне эксперимента,
+   параметры сборки и фактически запущенные окна. При расхождении обнови базу,
+   пересобери затронутые версии и повтори проверки. Переиспользуй только
+   совпадающие сборки. Укажи пользователю тег и наличие локальных доработок.
+
 Для интерактивной проверки полного локального API-мокапа, включая тестовые
 платежи, подключение, тарифы и права `super_admin`, следуй инструкции
 [`docs/agents/full-local-api-mock.md`](docs/agents/full-local-api-mock.md).
 
 **Если пользователь просит «запустить мокап» или разные сценарии пользователя,
-сразу используй [быстрый запуск 28 сценариев](docs/agents/full-local-api-mock.md#scenario-quick-start).**
+сразу используй [быстрый запуск сценариев](docs/agents/full-local-api-mock.md#scenario-quick-start).**
 Пункты15–28 — скидки/предложения; для их просмотра используй `LOCAL_PREVIEW_SCENARIO=32`
 (пункт15, активная скидка20%).
-Готовый entry: `.scratch/subscription-management-page/user-preview.mts`;
-launcher: `.scratch/subscription-management-page/launch-mock.cjs` (`vite` / `window`).
+Постоянные локальные каталоги `.local-mock/` и `../.tools/cabinet-mock/` исключены
+из очистки. Git не восстановит мокап. Не запускай здесь `git clean -fdx`.
+Сохраняй весь каталог мокапа, включая прототип, `user-states-preview.generated.mts`,
+сборки и их `build-local.json`. Не публикуй эти файлы.
+Готовый entry: `.local-mock/subscription-management-page/user-preview.mts`;
+launcher: `.local-mock/subscription-management-page/launch-mock.cjs` (`vite` / `window`).
 Инструкция содержит точные команды, portable Node24.15.0, Chromium, логи и
 переключатель Mock Mode. Сначала проверь уже работающие процессы и порт 5173;
-не ищи помощники заново по всему `.scratch/`, не пересоздавай fixtures и не
+используй только помощники из `.local-mock/`, не пересоздавай fixtures и не
 устанавливай `tsx`: этот entry запускается обычным Node24.15.0. Для простого
-запуска не повторяй сборку, весь e2e/28-state check или Release gates без
+запуска не повторяй сборку, весь e2e/проверку всех сценариев или Release gates без
 изменений либо конкретной неисправности. API-подмена действует в отдельном
 окне helper Chromium, а не в произвольной вкладке браузера.
 

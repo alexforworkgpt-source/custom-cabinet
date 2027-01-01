@@ -1,17 +1,13 @@
 import { useState, useCallback, useEffect } from 'react';
+import { useTicketAttachment } from '@/hooks/useTicketAttachment';
 import { createPortal } from 'react-dom';
 
 import { ChevronLeftIcon, ChevronRightIcon, DocumentIcon, XIcon } from '@/components/icons';
 
 import { ticketsApi } from '../../api/tickets';
 
-export interface MediaItem {
-  type: string;
-  file_id: string;
-  caption?: string | null;
-  /** Signed, expiring download token from the ticket response. */
-  token?: string | null;
-}
+import type { TicketMediaItemResponse as MediaItem } from '../../types';
+import { useTranslation } from 'react-i18next';
 
 interface MessageLike {
   has_media?: boolean;
@@ -43,19 +39,55 @@ function getItems(message: MessageLike): MediaItem[] {
   return [];
 }
 
+function AttachmentLink({
+  url,
+  label,
+  onFailure,
+}: {
+  url: string;
+  label: string;
+  onFailure: () => void;
+}) {
+  const download = useTicketAttachment(url, onFailure);
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(event) => {
+        event.preventDefault();
+        void download();
+      }}
+      className="inline-flex max-w-full items-center gap-2 rounded-lg bg-dark-700 px-3 py-2 text-sm text-dark-200 transition-colors hover:bg-dark-600"
+    >
+      <DocumentIcon className="h-4 w-4" />
+      {label}
+    </a>
+  );
+}
+
 export function MessageMediaGrid({
   message,
-  translateError = 'Failed to load image',
+  translateError,
 }: {
   message: MessageLike;
   translateError?: string;
 }) {
-  const items = getItems(message);
+  const { t } = useTranslation();
+  const all = getItems(message);
+  const [failed, setFailed] = useState<Record<string, string | null | undefined>>({});
+  const available = (item: MediaItem) => item.token?.trim() && failed[item.file_id] !== item.token;
+  const items = all.filter(available);
+  const unavailable = all.filter((item) => !available(item));
   const photoItems = items.filter((i) => i.type === 'photo');
   const otherItems = items.filter((i) => i.type !== 'photo');
 
   const [fullscreenIndex, setFullscreenIndex] = useState<number | null>(null);
 
+  const markFailed = (item: MediaItem) => {
+    setFailed((prev) => ({ ...prev, [item.file_id]: item.token }));
+    if (item.type === 'photo') setFullscreenIndex(null);
+  };
   const openFullscreen = useCallback((idx: number) => setFullscreenIndex(idx), []);
   const closeFullscreen = useCallback(() => setFullscreenIndex(null), []);
 
@@ -84,7 +116,7 @@ export function MessageMediaGrid({
   }, [fullscreenIndex]);
 
   // All hooks have been called — safe to early-return now.
-  if (items.length === 0) return null;
+  if (all.length === 0) return null;
 
   // Grid layout based on photo count
   let gridClass = '';
@@ -102,7 +134,7 @@ export function MessageMediaGrid({
   const hiddenCount = photoItems.length - visiblePhotos.length;
 
   return (
-    <div className="mt-3 space-y-2">
+    <div className="mt-3 space-y-2 [overflow-wrap:anywhere]">
       {photoItems.length > 0 && (
         <div className={`grid w-full max-w-44 gap-1 sm:max-w-none ${gridClass}`}>
           {visiblePhotos.map((item, visIdx) => {
@@ -120,6 +152,7 @@ export function MessageMediaGrid({
                   src={ticketsApi.getMediaUrl(item.file_id, item.token)}
                   alt={item.caption || 'Attached photo'}
                   className="h-full w-full object-cover transition-opacity group-hover:opacity-90"
+                  onError={() => markFailed(item)}
                   loading="lazy"
                 />
                 {isLastVisible && (
@@ -133,6 +166,14 @@ export function MessageMediaGrid({
         </div>
       )}
 
+      {photoItems.map(
+        (item, i) =>
+          item.caption && (
+            <p key={i} className="mt-1 text-xs text-dark-400">
+              {item.caption}
+            </p>
+          ),
+      )}
       {/* Non-photo media rendered inline */}
       {otherItems.map((item) => {
         const mediaUrl = ticketsApi.getMediaUrl(item.file_id, item.token);
@@ -143,6 +184,7 @@ export function MessageMediaGrid({
                 src={mediaUrl}
                 controls
                 className="max-h-64 max-w-full rounded-lg"
+                onError={() => markFailed(item)}
                 preload="metadata"
               />
               {item.caption && <p className="mt-1 text-xs text-dark-400">{item.caption}</p>}
@@ -150,16 +192,12 @@ export function MessageMediaGrid({
           );
         }
         return (
-          <a
-            key={item.file_id}
-            href={mediaUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-lg bg-dark-700 px-3 py-2 text-sm text-dark-200 transition-colors hover:bg-dark-600"
-          >
-            <DocumentIcon className="h-4 w-4" />
-            {item.caption || `Download ${item.type}`}
-          </a>
+          <AttachmentLink
+            key={mediaUrl}
+            url={mediaUrl}
+            label={item.caption || t('support.downloadFile')}
+            onFailure={() => markFailed(item)}
+          />
         );
       })}
 
@@ -211,6 +249,7 @@ export function MessageMediaGrid({
                   photoItems[fullscreenIndex].file_id,
                   photoItems[fullscreenIndex].token,
                 )}
+                onError={() => markFailed(photoItems[fullscreenIndex])}
                 alt={photoItems[fullscreenIndex].caption || 'Attached photo'}
                 className="max-h-full max-w-full object-contain"
                 style={{ touchAction: 'pinch-zoom' }}
@@ -221,10 +260,12 @@ export function MessageMediaGrid({
           document.body,
         )}
 
-      {/* Fallback: error state */}
-      {photoItems.length === 0 && otherItems.length === 0 && (
-        <div className="text-xs text-dark-400">{translateError}</div>
-      )}
+      {unavailable.map((item, index) => (
+        <div key={index} className="text-xs text-dark-400">
+          {item.caption && <p>{item.caption}</p>}
+          <p>{translateError ?? t('support.mediaUnavailable')}</p>
+        </div>
+      ))}
     </div>
   );
 }

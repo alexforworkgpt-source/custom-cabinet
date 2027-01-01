@@ -1,3 +1,4 @@
+import { usePermissionStore } from '@/store/permissions';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -35,8 +36,8 @@ function PinnedMessageCard({
   onActivate: (id: number) => void;
   onDeactivate: () => void;
   onBroadcast: (id: number) => void;
-  onDelete: (id: number) => void;
-  onEdit: (id: number) => void;
+  onDelete?: (id: number) => void;
+  onEdit?: (id: number) => void;
   onUnpin: () => void;
 }) {
   const { t } = useTranslation();
@@ -100,50 +101,53 @@ function PinnedMessageCard({
 
       {/* Action buttons */}
       <div className="mt-3 flex flex-wrap gap-2 border-t border-dark-700/50 pt-3">
-        <button
-          onClick={() => onEdit(message.id)}
-          className="flex items-center gap-1.5 rounded-lg bg-dark-700 px-3 py-1.5 text-xs text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100"
-        >
-          <EditIcon />
-          {t('admin.pinnedMessages.editMessage')}
-        </button>
-
-        {message.is_active ? (
+        {onEdit && (
           <>
             <button
-              onClick={onDeactivate}
-              className="flex items-center gap-1.5 rounded-lg bg-warning-500/20 px-3 py-1.5 text-xs text-warning-400 transition-colors hover:bg-warning-500/30"
+              onClick={() => onEdit(message.id)}
+              className="flex items-center gap-1.5 rounded-lg bg-dark-700 px-3 py-1.5 text-xs text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100"
             >
-              <XIcon />
-              {t('admin.pinnedMessages.deactivate')}
+              <EditIcon />
+              {t('admin.pinnedMessages.editMessage')}
             </button>
+
+            {message.is_active ? (
+              <>
+                <button
+                  onClick={onDeactivate}
+                  className="flex items-center gap-1.5 rounded-lg bg-warning-500/20 px-3 py-1.5 text-xs text-warning-400 transition-colors hover:bg-warning-500/30"
+                >
+                  <XIcon />
+                  {t('admin.pinnedMessages.deactivate')}
+                </button>
+                <button
+                  onClick={onUnpin}
+                  className="flex items-center gap-1.5 rounded-lg bg-error-500/20 px-3 py-1.5 text-xs text-error-400 transition-colors hover:bg-error-500/30"
+                >
+                  <UnpinIcon className="h-4 w-4" />
+                  {t('admin.pinnedMessages.unpinAll')}
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => onActivate(message.id)}
+                className="flex items-center gap-1.5 rounded-lg bg-success-500/20 px-3 py-1.5 text-xs text-success-400 transition-colors hover:bg-success-500/30"
+              >
+                <CheckIcon />
+                {t('admin.pinnedMessages.activate')}
+              </button>
+            )}
+
             <button
-              onClick={onUnpin}
-              className="flex items-center gap-1.5 rounded-lg bg-error-500/20 px-3 py-1.5 text-xs text-error-400 transition-colors hover:bg-error-500/30"
+              onClick={() => onBroadcast(message.id)}
+              className="flex items-center gap-1.5 rounded-lg bg-accent-500/20 px-3 py-1.5 text-xs text-accent-400 transition-colors hover:bg-accent-500/30"
             >
-              <UnpinIcon className="h-4 w-4" />
-              {t('admin.pinnedMessages.unpinAll')}
+              <BroadcastIcon className="h-4 w-4" />
+              {t('admin.pinnedMessages.broadcastToAll')}
             </button>
           </>
-        ) : (
-          <button
-            onClick={() => onActivate(message.id)}
-            className="flex items-center gap-1.5 rounded-lg bg-success-500/20 px-3 py-1.5 text-xs text-success-400 transition-colors hover:bg-success-500/30"
-          >
-            <CheckIcon />
-            {t('admin.pinnedMessages.activate')}
-          </button>
         )}
-
-        <button
-          onClick={() => onBroadcast(message.id)}
-          className="flex items-center gap-1.5 rounded-lg bg-accent-500/20 px-3 py-1.5 text-xs text-accent-400 transition-colors hover:bg-accent-500/30"
-        >
-          <BroadcastIcon className="h-4 w-4" />
-          {t('admin.pinnedMessages.broadcastToAll')}
-        </button>
-
-        {!message.is_active && (
+        {onDelete && !message.is_active && (
           <button
             onClick={() => onDelete(message.id)}
             className="flex items-center gap-1.5 rounded-lg bg-error-500/20 px-3 py-1.5 text-xs text-error-400 transition-colors hover:bg-error-500/30"
@@ -159,6 +163,9 @@ function PinnedMessageCard({
 
 // Main component
 export default function AdminPinnedMessages() {
+  const canEdit = usePermissionStore((state) => state.hasPermission('pinned_messages:edit'));
+  const canDelete = usePermissionStore((state) => state.hasPermission('pinned_messages:delete'));
+  const canCreate = usePermissionStore((state) => state.hasPermission('pinned_messages:create'));
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -267,13 +274,15 @@ export default function AdminPinnedMessages() {
           >
             <RefreshIcon />
           </button>
-          <button
-            onClick={() => navigate('/admin/pinned-messages/create')}
-            className="flex items-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600"
-          >
-            <PlusIcon />
-            <span className="hidden sm:inline">{t('admin.pinnedMessages.create')}</span>
-          </button>
+          {canCreate && (
+            <button
+              onClick={() => navigate('/admin/pinned-messages/create')}
+              className="flex items-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600"
+            >
+              <PlusIcon />
+              <span className="hidden sm:inline">{t('admin.pinnedMessages.create')}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -299,8 +308,8 @@ export default function AdminPinnedMessages() {
               onActivate={handleActivate}
               onDeactivate={handleDeactivate}
               onBroadcast={handleBroadcast}
-              onDelete={handleDelete}
-              onEdit={handleEdit}
+              onDelete={canDelete ? handleDelete : undefined}
+              onEdit={canEdit ? handleEdit : undefined}
               onUnpin={handleUnpin}
             />
           ))}

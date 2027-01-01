@@ -12,6 +12,8 @@ type Status = 'countdown' | 'fallback' | 'error';
 const appSchemes = [
   { scheme: 'happ://', name: 'Happ' },
   { scheme: 'incy://', name: 'INCY' },
+  { scheme: 'dodoapp://', name: 'DoDo' },
+  { scheme: 'nimb://', name: 'Nimb' },
   { scheme: 'flclash://', name: 'FlClash' },
   { scheme: 'clash://', name: 'Clash Meta' },
   { scheme: 'sing-box://', name: 'sing-box' },

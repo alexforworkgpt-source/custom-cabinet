@@ -1,3 +1,5 @@
+import { isUncertainPurchaseOutcome } from '@/utils/api-error';
+import { tariffSelectionError } from './useTariffSelectionError';
 import { useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { subscriptionApi } from '../../../api/subscription';
@@ -16,6 +18,7 @@ export function useRecurringTariffQuote({
   ready,
   available,
   tariffId,
+  asCopy = false,
   subscriptionId,
   limit,
 }: {
@@ -23,18 +26,29 @@ export function useRecurringTariffQuote({
   ready: boolean;
   available: Record<Provider, boolean>;
   tariffId: number;
+  asCopy?: boolean;
   subscriptionId?: number;
   limit?: number;
 }) {
   const userId = useAuthStore((state) => state.user?.id);
-  const key = JSON.stringify([userId, tariffId, subscriptionId, limit]);
+  const key = JSON.stringify([userId, tariffId, subscriptionId, limit, asCopy]);
+  const copyArgs = asCopy ? ([true] as const) : ([] as const);
+  // A fixed-limit purchase has no quote-bound checkout ID to reuse.
+  const [unknownCopy, setUnknownCopy] = useState<string>();
+  const [refusal, setRefusal] = useState<{ key: string; error: unknown }>();
   const attempts = useRef<Partial<Record<Provider, Attempt>>>({});
   const [uncertain, setUncertain] = useState<Partial<Record<Provider, string>>>({});
   const quotes = useQueries({
     queries: providers.map((provider) => ({
       queryKey: ['tariff-recurring-quote', provider, key],
       queryFn: () =>
-        subscriptionApi.previewRecurrentPurchase(provider, tariffId, subscriptionId, limit),
+        subscriptionApi.previewRecurrentPurchase(
+          provider,
+          tariffId,
+          subscriptionId,
+          limit,
+          ...copyArgs,
+        ),
       enabled: enabled && ready && available[provider],
       retry: false,
       staleTime: 0,
@@ -48,7 +62,9 @@ export function useRecurringTariffQuote({
     return {
       query,
       previous,
-      blocked: enabled && !previous && (!ready || query.isFetching || query.isError || !query.data),
+      blocked:
+        unknownCopy === key ||
+        (enabled && !previous && (!ready || query.isFetching || query.isError || !query.data)),
       amount: previous?.amount ?? query.data?.amount_kopeks,
       days: previous?.days ?? query.data?.charge_days,
     };
@@ -60,8 +76,20 @@ export function useRecurringTariffQuote({
       lava: subscriptionApi.purchaseWithLavaRecurring,
       cashera: subscriptionApi.purchaseWithCasheraRecurring,
     }[provider];
-    if (!enabled)
-      return subscriptionId === undefined ? send(tariffId) : send(tariffId, subscriptionId);
+    if (unknownCopy === key) throw new Error(unavailable);
+    if (!enabled) {
+      try {
+        return await (asCopy
+          ? send(tariffId, undefined, undefined, true)
+          : subscriptionId === undefined
+            ? send(tariffId)
+            : send(tariffId, subscriptionId));
+      } catch (error) {
+        if (tariffSelectionError(error)) setRefusal({ key, error });
+        else if (asCopy && isUncertainPurchaseOutcome(error)) setUnknownCopy(key);
+        throw error;
+      }
+    }
     const { query, previous, blocked } = current(provider);
     if (blocked) throw new Error(unavailable);
     let attempt = previous;
@@ -83,7 +111,7 @@ export function useRecurringTariffQuote({
       attempts.current[provider] = attempt;
     }
     try {
-      const result = await send(tariffId, subscriptionId, attempt.consent);
+      const result = await send(tariffId, subscriptionId, attempt.consent, ...copyArgs);
       delete attempts.current[provider];
       setUncertain((state) => ({ ...state, [provider]: undefined }));
       return result;
@@ -94,11 +122,14 @@ export function useRecurringTariffQuote({
       else {
         delete attempts.current[provider];
         setUncertain((state) => ({ ...state, [provider]: undefined }));
-        void query.refetch();
+        if (tariffSelectionError(error)) setRefusal({ key, error });
+        else void query.refetch();
       }
       throw error;
     }
   };
 
-  return { current, purchase };
+  const error =
+    refusal?.key === key ? refusal.error : quotes.find((q) => tariffSelectionError(q.error))?.error;
+  return { current, purchase, error, unknownCopy: unknownCopy === key };
 }

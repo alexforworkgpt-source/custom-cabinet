@@ -1,5 +1,37 @@
 # Custom Cabinet Ownership Map
 
+## Upstream v1.84.0 adaptation and raffle ownership — 2027-01-01
+
+- The accepted R1–R8 checkpoint owns the existing session, account linking,
+  purchase, subscription, payment, referral, and admin behaviors. Preserve
+  local layout and overlay order when adapting further upstream changes.
+- `src/config/upstreamBotContract.ts`, `src/config/raffleRoutes.ts` and
+  `src/api/raffles.ts` own feature eligibility, route access and the
+  existing Bot API contracts. Keep public numbers separate from
+  authenticated participant and administrative data.
+- DashboardPromoCarousel and RafflePromoContent use the existing independent
+  promotions system. The Profile entry remains available when the raffle
+  slide is dismissed; a disabled or unavailable user summary adds no
+  raffle promotion.
+- RaffleDetail, RaffleTickets and RaffleProfileForm own the participant
+  presentation and separate rule acceptance, personal-data consent, and
+  profile management. Deferred requests capture the selected owner, session,
+  raffle ID or submitted payload before waiting.
+- AdminRaffleCreate, AdminRaffleEdit, RaffleLifecycleActions, NotificationsEditor
+  and AdminRaffleAccruals own local editor state, confirmations and permission
+  checks. The existing Bot determines accrual, winner and completion results.
+- AdminRaffleLive and the raffle admin hooks own the detached draw screen.
+  Contact and user profile windows have independent access checks, no standard
+  admin navigation, and purge or conceal lookup data when access or the lookup
+  changes. Shared user-card content is reused within the protected profile
+  route. The hide signal stores only a non-personal lookup epoch.
+- PublicRaffleNumbers presents published numbers and public codes. RaffleDrawLog
+  and RaffleCompletionAction present the returned history and results without
+  moving processing into the client. A configured carry-over target cannot be
+  cleared by sending null under the selected Bot contract.
+- Snow decoration and its settings are outside this adaptation. See
+  [ADR 0008](docs/adr/0008-adapt-upstream-v1.84.0-bot-v5.4.0.md).
+
 ## Modal focus and priority — 2026-12-30
 
 - Layout supplies the covered state to ResponsiveOverlay and Dashboard.

@@ -17,7 +17,7 @@ interface MediaUploadResponse {
 
 // Media parameters for ticket messages
 interface MediaParams {
-  media_type?: string;
+  media_type?: TicketMediaItem['type'];
   media_file_id?: string;
   media_caption?: string;
   media_items?: TicketMediaItem[];
@@ -70,13 +70,26 @@ export const ticketsApi = {
   },
 
   // Upload media file for tickets
-  uploadMedia: async (file: File, mediaType: string = 'photo'): Promise<MediaUploadResponse> => {
+  uploadMedia: async (
+    file: File,
+    mediaType: TicketMediaItem['type'] = 'photo',
+  ): Promise<MediaUploadResponse> => {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('media_type', mediaType);
 
     const response = await apiClient.post<MediaUploadResponse>('/cabinet/media/upload', formData);
     return response.data;
+  },
+
+  // Signed media uses the URL token, without the API client's session headers.
+  downloadAttachment: async (url: string, signal: AbortSignal) => {
+    const response = await fetch(url, { signal, referrerPolicy: 'no-referrer' });
+    if (!response.ok) return null;
+    const filename =
+      response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/i)?.[1] ||
+      'attachment';
+    return { file: await response.blob(), filename };
   },
 
   // Get media URL for display. The signed `token` comes from the ticket

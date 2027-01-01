@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type ReactNode,
 } from 'react';
 
@@ -20,17 +21,26 @@ const fallbackContext: TransientOverlayBackContextValue = {
   dispatch: () => false,
 };
 
+const HasTransientOverlayContext = createContext(false);
+
+export function useHasTransientOverlay() {
+  return useContext(HasTransientOverlayContext);
+}
+
 const TransientOverlayBackContext = createContext(fallbackContext);
 
 export function TransientOverlayBackProvider({ children }: { children: ReactNode }) {
+  const [active, setActive] = useState(false);
   const handlers = useRef<Array<{ id: symbol; handler: TransientOverlayBackHandler }>>([]);
 
   const register = useCallback((handler: TransientOverlayBackHandler) => {
     const entry = { id: Symbol('transient-overlay-back'), handler };
     handlers.current.push(entry);
+    setActive(true);
 
     return () => {
       handlers.current = handlers.current.filter((candidate) => candidate.id !== entry.id);
+      setActive(handlers.current.length > 0);
     };
   }, []);
 
@@ -45,7 +55,9 @@ export function TransientOverlayBackProvider({ children }: { children: ReactNode
 
   return (
     <TransientOverlayBackContext.Provider value={value}>
-      {children}
+      <HasTransientOverlayContext.Provider value={active}>
+        {children}
+      </HasTransientOverlayContext.Provider>
     </TransientOverlayBackContext.Provider>
   );
 }

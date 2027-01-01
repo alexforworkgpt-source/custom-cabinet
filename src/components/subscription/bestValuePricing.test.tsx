@@ -190,3 +190,39 @@ describe('best-value tariff contract', () => {
     expect(recommendedCard?.className).toContain('border-2');
   });
 });
+
+it('offers a choice before charging for an owned current plan even if every plan is owned', async () => {
+  const { TariffPickerGrid } = await import('./purchase/TariffPickerGrid');
+  const choose = vi.fn(),
+    select = vi.fn(),
+    change = vi.fn();
+  const owned = tariff({ id: 9, name: 'Standard', is_current: true, is_purchased: true });
+  const options = {
+    sales_mode: 'tariffs',
+    all_tariffs_purchased: true,
+    tariff_copies_enabled: true,
+  } as const;
+  render(
+    providers(
+      <MemoryRouter>
+        <TariffPickerGrid
+          tariffs={[owned]}
+          subscription={null}
+          purchaseOptions={options as import('@/types').PurchaseOptions}
+          isTariffsMode
+          isMultiTariff
+          onChooseCopy={choose}
+          onSelectTariff={select}
+          onSwitchTariff={change}
+        />
+      </MemoryRouter>,
+    ),
+  );
+  const trigger = screen.getByRole('button', { name: 'subscription.copies.choose' });
+  fireEvent.click(trigger);
+  expect(choose).toHaveBeenCalledExactlyOnceWith(owned, trigger);
+  expect(choose.mock.calls[0]?.[1]).toBe(trigger);
+  expect(select).not.toHaveBeenCalled();
+  expect(change).not.toHaveBeenCalled();
+  expect(screen.queryByText('subscription.allTariffsPurchased')).toBeNull();
+});

@@ -1,3 +1,5 @@
+import { subscriptionLabel, subscriptionCopyId } from '@/utils/subscriptionLabel';
+import ManagedTrafficSummary from '@/components/subscription/ManagedTrafficSummary';
 import { CisPayRecurringPanel } from '@/components/subscription/manage/CisPayRecurringPanel';
 import { PayHotRecurringPanel } from '@/components/subscription/manage/PayHotRecurringPanel';
 import { hasBot53Contract, hasTargetBotContract } from '@/config/upstreamBotContract';
@@ -220,106 +222,60 @@ export function SubscriptionTab(props: SubscriptionTabProps) {
   } = props;
   // Suppress activeSubscriptionId-unused; the parent uses it for query keys.
   void activeSubscriptionId;
+  const managed = selectedSub?.traffic_accounting_mode === 'managed';
+  const panelUsage =
+    panelInfo?.found && Number.isFinite(panelInfo.used_traffic_bytes)
+      ? (panelInfo.used_traffic_bytes / 1024 ** 3).toFixed(1)
+      : null;
 
   return (
     <div className="space-y-4">
       {/* Multi-subscription: Level 1 — subscription list */}
       {userSubscriptions.length > 1 && !subscriptionDetailView && (
-        <>
-          <div className="space-y-3">
-            {userSubscriptions.map((sub) => (
-              <button
-                key={sub.id}
-                onClick={() => {
-                  onActiveSubscriptionChange(sub.id);
-                  onSubscriptionDetailViewChange(true);
-                }}
-                className="w-full rounded-xl border border-dark-700/50 bg-dark-800/50 p-4 text-left transition-all hover:border-dark-600"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-dark-100">
-                      {sub.tariff_name || `#${sub.id}`}
+        <div className="space-y-3">
+          {userSubscriptions.map((sub) => (
+            <button
+              key={sub.id}
+              onClick={() => {
+                onActiveSubscriptionChange(sub.id);
+                onSubscriptionDetailViewChange(true);
+              }}
+              className="w-full rounded-xl border border-dark-700/50 bg-dark-800/50 p-4 text-left transition-all hover:border-dark-600"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-dark-100">
+                    {sub.tariff_name
+                      ? subscriptionLabel(
+                          sub.tariff_name,
+                          subscriptionCopyId(sub.id, userSubscriptions),
+                        )
+                      : `#${sub.id}`}
+                  </span>
+                  <StatusBadge status={sub.status} />
+                  {sub.sbp_recurring_status && (
+                    <span
+                      title={t('admin.users.detail.subscription.sbpTitle')}
+                      className="rounded-full bg-accent-500/15 px-2 py-0.5 text-[10px] font-medium text-accent-400"
+                    >
+                      SBP
                     </span>
-                    <StatusBadge status={sub.status} />
-                    {sub.sbp_recurring_status && (
-                      <span
-                        title={t('admin.users.detail.subscription.sbpTitle')}
-                        className="rounded-full bg-accent-500/15 px-2 py-0.5 text-[10px] font-medium text-accent-400"
-                      >
-                        SBP
-                      </span>
-                    )}
-                  </div>
-                  <ChevronRightIcon className="h-4 w-4 text-dark-500" />
+                  )}
                 </div>
-                <div className="mt-2 flex items-center gap-4 text-xs text-dark-400">
-                  <span>
-                    {sub.traffic_used_gb.toFixed(1)} / {sub.traffic_limit_gb} {t('common.units.gb')}
-                  </span>
-                  <span>{formatDate(sub.end_date)}</span>
-                  <span>
-                    {sub.device_limit} {t('admin.users.detail.subscription.devices', 'устройств')}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {/* Create new subscription — at list level */}
-          {hasPermission('users:subscription') && (
-            <div className="rounded-xl bg-dark-800/50 p-4">
-              <div className="mb-3 text-sm font-medium text-dark-200">
-                {t('admin.users.detail.subscription.createNew', 'Создать подписку')}
+                <ChevronRightIcon className="h-4 w-4 text-dark-500" />
               </div>
-              <div className="space-y-3">
-                <select
-                  value={selectedTariffId || ''}
-                  onChange={(e) =>
-                    onSelectedTariffIdChange(e.target.value ? parseInt(e.target.value, 10) : null)
-                  }
-                  className="input"
-                >
-                  <option value="">{t('admin.users.detail.subscription.selectTariff')}</option>
-                  {tariffs
-                    .filter((tariffItem) => {
-                      const purchasedIds = new Set(
-                        userSubscriptions
-                          .filter(
-                            (s) => s.is_active || s.status === 'trial' || s.status === 'limited',
-                          )
-                          .map((s) => s.tariff_id),
-                      );
-                      return !purchasedIds.has(tariffItem.id);
-                    })
-                    .map((tariffItem) => (
-                      <option key={tariffItem.id} value={tariffItem.id}>
-                        {tariffItem.name}
-                      </option>
-                    ))}
-                </select>
-                <input
-                  type="number"
-                  value={subDays}
-                  onChange={createNumberInputHandler(onSubDaysChange, 1)}
-                  placeholder={t('admin.users.detail.subscription.days')}
-                  className="input"
-                  min={1}
-                  max={3650}
-                />
-                <button
-                  onClick={() => onUpdateSubscription('create')}
-                  disabled={actionLoading}
-                  className="btn-primary w-full"
-                >
-                  {actionLoading
-                    ? t('admin.users.detail.subscription.creating')
-                    : t('admin.users.detail.subscription.create')}
-                </button>
+              <div className="mt-2 flex items-center gap-4 text-xs text-dark-400">
+                <span>
+                  {sub.traffic_used_gb.toFixed(1)} / {sub.traffic_limit_gb} {t('common.units.gb')}
+                </span>
+                <span>{formatDate(sub.end_date)}</span>
+                <span>
+                  {sub.device_limit} {t('admin.users.detail.subscription.devices', 'устройств')}
+                </span>
               </div>
-            </div>
-          )}
-        </>
+            </button>
+          ))}
+        </div>
       )}
 
       {/* Level 2 — subscription detail (or single subscription) */}
@@ -379,7 +335,10 @@ export function SubscriptionTab(props: SubscriptionTabProps) {
                     {t('admin.users.detail.subscription.tariff')}
                   </div>
                   <div className="text-dark-100">
-                    {selectedSub.tariff_name || t('admin.users.detail.subscription.notSpecified')}
+                    {subscriptionLabel(
+                      selectedSub.tariff_name || t('admin.users.detail.subscription.notSpecified'),
+                      subscriptionCopyId(selectedSub.id, userSubscriptions),
+                    )}
                   </div>
                 </div>
               )}
@@ -394,11 +353,16 @@ export function SubscriptionTab(props: SubscriptionTabProps) {
                   {t('admin.users.detail.subscription.traffic')}
                 </div>
                 <div className="text-dark-100">
-                  {panelInfo?.found
-                    ? (panelInfo.used_traffic_bytes / (1024 * 1024 * 1024)).toFixed(1)
+                  {!managed && panelUsage != null
+                    ? panelUsage
                     : selectedSub.traffic_used_gb.toFixed(1)}{' '}
                   / {selectedSub.traffic_limit_gb} {t('common.units.gb')}
                 </div>
+                {managed && panelUsage != null && (
+                  <p className="text-xs text-dark-400">
+                    {t('admin.users.detail.subscription.panelCounter', { gb: panelUsage })}
+                  </p>
+                )}
               </div>
               <div>
                 <div className="text-xs text-dark-500">
@@ -429,6 +393,7 @@ export function SubscriptionTab(props: SubscriptionTabProps) {
                 </div>
               </div>
             </div>
+            <ManagedTrafficSummary subscription={selectedSub} />
           </div>
 
           {/* SBP (Platega) recurring auto-payment — status comes from the admin
@@ -675,7 +640,7 @@ export function SubscriptionTab(props: SubscriptionTabProps) {
         </>
       ) : null}
 
-      {/* Create new subscription — only for single-sub users or no subs */}
+      {/* One creation form for an empty account or multi-tariff mode */}
       {hasPermission('users:subscription') &&
         (userSubscriptions.length === 0 || salesMode === 'multi') && (
           <div className="rounded-xl bg-dark-800/50 p-4">
@@ -697,23 +662,11 @@ export function SubscriptionTab(props: SubscriptionTabProps) {
                   className="input"
                 >
                   <option value="">{t('admin.users.detail.subscription.selectTariff')}</option>
-                  {tariffs
-                    .filter((tariffItem) => {
-                      if (userSubscriptions.length > 0) {
-                        const purchasedIds = new Set(
-                          userSubscriptions
-                            .filter((s) => s.is_active || s.status === 'trial')
-                            .map((s) => s.tariff_id),
-                        );
-                        return !purchasedIds.has(tariffItem.id);
-                      }
-                      return true;
-                    })
-                    .map((tariffItem) => (
-                      <option key={tariffItem.id} value={tariffItem.id}>
-                        {tariffItem.name}
-                      </option>
-                    ))}
+                  {tariffs.map((tariffItem) => (
+                    <option key={tariffItem.id} value={tariffItem.id}>
+                      {tariffItem.name}
+                    </option>
+                  ))}
                 </select>
               )}
               <input
@@ -1180,7 +1133,13 @@ export function SubscriptionTab(props: SubscriptionTabProps) {
                     >
                       {userSubscriptions.map((sub) => (
                         <option key={sub.id} value={sub.id}>
-                          {sub.tariff_name || `#${sub.id}`} — {sub.status}
+                          {sub.tariff_name
+                            ? subscriptionLabel(
+                                sub.tariff_name,
+                                subscriptionCopyId(sub.id, userSubscriptions),
+                              )
+                            : `#${sub.id}`}{' '}
+                          — {sub.status}
                         </option>
                       ))}
                     </select>

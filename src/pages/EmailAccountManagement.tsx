@@ -5,13 +5,18 @@ import { useTranslation } from 'react-i18next';
 import { authApi } from '@/api/auth';
 import { Button } from '@/components/primitives/Button';
 import { UI } from '@/config/constants';
-import { useAuthStore } from '@/store/auth';
-import { getApiErrorMessage } from '@/utils/api-error';
+import { tokenStorage } from '@/utils/token';
+import { applyReissuedSession, useAuthStore } from '@/store/auth';
+import { isAxiosError } from 'axios';
+import { getRetryAfterSeconds } from '@/utils/emailAuthError';
+import { getLocalizedApiErrorMessage } from '@/utils/api-error-display';
+import { isRateLimitedError, getApiErrorMessage } from '@/utils/api-error';
+import type { EmailProofState } from '@/utils/emailProof';
 import { isValidEmail } from '@/utils/validation';
 
 interface EmailAccountManagementProps {
   email: string;
-  verified: boolean;
+  proof: EmailProofState;
   verificationEnabled: boolean;
   actionContainer?: HTMLElement | null;
 }
@@ -20,7 +25,7 @@ type ChangeStep = 'email' | 'code' | 'success' | null;
 
 export default function EmailAccountManagement({
   email,
-  verified,
+  proof,
   verificationEnabled,
   actionContainer,
 }: EmailAccountManagementProps) {
@@ -45,7 +50,10 @@ export default function EmailAccountManagement({
   }, [resendCooldown, verificationCooldown]);
 
   const refreshUser = async () => {
-    setUser(await authApi.getMe());
+    const current = tokenStorage.sessionSignal;
+    const user = await authApi.getMe();
+    if (current.aborted) return;
+    setUser(user);
     await queryClient.invalidateQueries({ queryKey: ['linked-providers'] });
   };
 
@@ -58,13 +66,22 @@ export default function EmailAccountManagement({
     },
     onError: (mutationError: unknown) => {
       setNotice(null);
-      setError(getApiErrorMessage(mutationError, t('common.error')));
+      if (isRateLimitedError(mutationError)) {
+        setVerificationCooldown(getRetryAfterSeconds(mutationError) ?? UI.RESEND_COOLDOWN_SEC);
+        setError(t('profile.resendTooOften'));
+      } else if (isAxiosError(mutationError) && mutationError.response?.status === 503) {
+        setError(t('profile.emailSendingUnavailable'));
+      } else {
+        setError(getLocalizedApiErrorMessage(mutationError, t('common.error'), t, 'hide'));
+      }
     },
   });
 
   const requestChange = useMutation({
     mutationFn: authApi.requestEmailChange,
-    onSuccess: async (result) => {
+    onMutate: () => tokenStorage.sessionSignal,
+    onSuccess: async (result, _email, signal) => {
+      if (signal.aborted) return;
       setError(null);
       if (result.expires_in_minutes === 0) {
         await refreshUser();
@@ -83,14 +100,17 @@ export default function EmailAccountManagement({
       } else if (detail.includes('rate limit') || detail.includes('too many')) {
         setError(t('profile.changeEmail.tooManyRequests'));
       } else {
-        setError(detail || t('common.error'));
+        setError(getLocalizedApiErrorMessage(mutationError, t('common.error'), t, 'hide'));
       }
     },
   });
 
   const verifyChange = useMutation({
     mutationFn: authApi.verifyEmailChange,
-    onSuccess: async () => {
+    onMutate: () => tokenStorage.sessionSignal,
+    onSuccess: async (result, _code, signal) => {
+      if (signal.aborted) return;
+      applyReissuedSession(result.session);
       setError(null);
       await refreshUser();
       setStep('success');
@@ -102,7 +122,7 @@ export default function EmailAccountManagement({
       } else if (detail.includes('expired')) {
         setError(t('profile.changeEmail.codeExpired'));
       } else {
-        setError(detail || t('common.error'));
+        setError(getLocalizedApiErrorMessage(mutationError, t('common.error'), t, 'hide'));
       }
     },
   });
@@ -156,8 +176,8 @@ export default function EmailAccountManagement({
       {t('profile.changeEmail.button')}
     </Button>
   );
-  const hasDetails =
-    (!verified && verificationEnabled) || step !== null || Boolean(error || notice);
+  const canVerify = verificationEnabled && (proof === 'unverified' || proof === 'notProven');
+  const hasDetails = canVerify || step !== null || Boolean(error || notice);
 
   return (
     <>
@@ -168,9 +188,15 @@ export default function EmailAccountManagement({
           actionContainer && !hasDetails ? 'hidden' : 'mt-4 border-t border-dark-700/30 pt-4'
         }
       >
-        {!verified && verificationEnabled && (
+        {canVerify && (
           <div className="mt-2 rounded-linear border border-warning-500/30 bg-warning-500/10 p-3">
-            <p className="text-sm text-warning-400">{t('profile.verificationRequired')}</p>
+            <p className="text-sm text-warning-400">
+              {t(
+                proof === 'notProven'
+                  ? 'profile.emailNotProvenHint'
+                  : 'profile.verificationRequired',
+              )}
+            </p>
             <Button
               type="button"
               variant="secondary"
@@ -182,7 +208,11 @@ export default function EmailAccountManagement({
             >
               {verificationCooldown > 0
                 ? t('profile.resendIn', { seconds: verificationCooldown })
-                : t('profile.resendVerification')}
+                : t(
+                    proof === 'notProven' && !notice
+                      ? 'profile.confirmEmail'
+                      : 'profile.resendVerification',
+                  )}
             </Button>
           </div>
         )}

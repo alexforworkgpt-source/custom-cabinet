@@ -1,3 +1,16 @@
+export function getYooKassaPaymentId(
+  payment: { payment_id: string; amount_kopeks: number } | undefined,
+  expectedAmount: number,
+) {
+  const id = payment?.payment_id;
+  return payment?.amount_kopeks === expectedAmount &&
+    typeof id === 'string' &&
+    /^[1-9][0-9]*$/.test(id) &&
+    Number.isSafeInteger(Number(id))
+    ? id
+    : '';
+}
+
 export const PAID_STATUSES = new Set([
   'succeeded',
   'success',
@@ -29,4 +42,16 @@ export function isPaidStatus(status: string): boolean {
 
 export function isFailedStatus(status: string): boolean {
   return FAILED_STATUSES.has(status.toLowerCase());
+}
+
+export function paymentReturnPath(params: URLSearchParams) {
+  const status = params.get('payment') || params.get('status') || '';
+  const success = isPaidStatus(status) || params.get('success') === 'true';
+  if (params.getAll('method').some((method) => method.toLowerCase() === 'yookassa'))
+    return '/balance/top-up/result?method=yookassa';
+  if (!success && !isFailedStatus(status)) return null;
+  const result = new URLSearchParams({ status: success ? 'success' : 'failed' });
+  const method = params.get('method')?.toLowerCase();
+  if (method && /^[a-z0-9_-]+$/.test(method)) result.set('method', method);
+  return '/balance/top-up/result?' + result;
 }

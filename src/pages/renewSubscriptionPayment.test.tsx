@@ -317,7 +317,21 @@ describe('classic renewal payment', () => {
     expect(await screen.findByRole('button', { name: /^30 subscription.days/ })).toBeTruthy();
   });
 
-  it('saves the selected renewal before opening top-up without a second action', async () => {
+  const renewalCases = [
+    {
+      version: '5.2.0',
+      sha: '0fb7453a1f606c51e4ad92fa155436eb06e04081',
+      args: [30, 42],
+    },
+    {
+      version: '5.4.0',
+      sha: 'bbcdac1cd47729b848e125e47917fb25e36794bd',
+      args: [30, 42, { userId: 1, endDate: '2026-10-30T00:00:00Z' }],
+    },
+  ];
+
+  it.each(renewalCases)('saves renewal once before top-up on $version', async ({ sha, args }) => {
+    vi.stubEnv('VITE_UPSTREAM_BOT_SHA', sha);
     api.renewSubscription.mockRejectedValue(
       paymentError({
         code: 'insufficient_funds',
@@ -330,14 +344,15 @@ describe('classic renewal payment', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^30 subscription.days/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'dashboard.topUpBalance' }));
     await waitFor(() => {
-      expect(api.renewSubscription).toHaveBeenCalledExactlyOnceWith(30, 42);
+      expect(api.renewSubscription).toHaveBeenCalledExactlyOnceWith(...args);
       expect(screen.getAllByTestId('route')[0].textContent).toBe(
         '/balance/top-up?amount=300&returnTo=%2Fsubscriptions%2F42%2Frenew',
       );
     });
   });
 
-  it('pays once from a sufficient balance and opens the renewed subscription', async () => {
+  it.each(renewalCases)('pays once and opens subscription on $version', async ({ sha, args }) => {
+    vi.stubEnv('VITE_UPSTREAM_BOT_SHA', sha);
     api.getPurchaseOptions.mockResolvedValue({ sales_mode: 'classic', balance_kopeks: 50_000 });
     let finish!: (value: unknown) => void;
     api.renewSubscription.mockImplementation(
@@ -351,7 +366,7 @@ describe('classic renewal payment', () => {
     const pay = await screen.findByRole('button', { name: 'subscription.pay' });
     fireEvent.click(pay);
     fireEvent.click(pay);
-    await waitFor(() => expect(api.renewSubscription).toHaveBeenCalledExactlyOnceWith(30, 42));
+    await waitFor(() => expect(api.renewSubscription).toHaveBeenCalledExactlyOnceWith(...args));
     await waitFor(() => expect(pay.getAttribute('aria-busy')).toBe('true'));
     expect(
       screen.getByRole('button', { name: /^30 subscription.days/ }).hasAttribute('disabled'),

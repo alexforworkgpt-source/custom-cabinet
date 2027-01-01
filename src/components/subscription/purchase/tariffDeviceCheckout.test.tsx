@@ -59,7 +59,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function show(supported = true, daily = false, deviceLimit = 1) {
+function show(supported = true, daily = false, deviceLimit = 1, asCopy = false) {
   const tariff = {
     id: 7,
     name: 'Test',
@@ -79,6 +79,7 @@ function show(supported = true, daily = false, deviceLimit = 1) {
         <MemoryRouter>
           <TariffPurchaseForm
             tariff={tariff}
+            asCopy={asCopy}
             subscriptionId={undefined}
             balanceKopeks={100000}
             onBack={() => {}}
@@ -178,4 +179,43 @@ it('blocks a second fixed-limit daily checkout after an unknown outcome', async 
   await screen.findByText('subscription.purchaseOutcomeUnknown');
   expect(buy.disabled).toBe(true);
   expect(api.purchaseTariff).toHaveBeenCalledOnce();
+});
+
+it('retains the checkout ID after a lost copy payment without a device quote', async () => {
+  show(false, false, 1, true);
+  const pay = screen.getByRole('button', { name: 'subscription.pay' });
+  fireEvent.click(pay);
+  await screen.findByText('subscription.purchaseOutcomeUnknown');
+  expect(api.purchaseTariff).toHaveBeenCalledWith(
+    7,
+    30,
+    undefined,
+    undefined,
+    expect.any(String),
+    undefined,
+    true,
+  );
+  fireEvent.click(pay);
+  await waitFor(() => expect(api.purchaseTariff).toHaveBeenCalledTimes(2));
+  expect(api.purchaseTariff.mock.calls[1]).toEqual(api.purchaseTariff.mock.calls[0]);
+  expect(api.previewTariffPurchase).not.toHaveBeenCalled();
+});
+
+it('prevents a second daily copy after a lost response without device selection', async () => {
+  show(false, true, 1, true);
+  const pay = screen.getByRole('button', { name: 'subscription.pay' }) as HTMLButtonElement;
+  fireEvent.click(pay);
+  await screen.findByText('subscription.purchaseOutcomeUnknown');
+  expect(pay.disabled).toBe(true);
+  fireEvent.click(pay);
+  expect(api.purchaseTariff).toHaveBeenCalledExactlyOnceWith(
+    7,
+    1,
+    undefined,
+    undefined,
+    expect.any(String),
+    undefined,
+    true,
+  );
+  expect(api.previewTariffPurchase).not.toHaveBeenCalled();
 });

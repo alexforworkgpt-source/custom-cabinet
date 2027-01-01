@@ -85,6 +85,8 @@ export interface TariffDetail {
   traffic_price_per_gb_kopeks: number;
   min_traffic_gb: number;
   max_traffic_gb: number;
+  // Докупка из общих пакетов (классический режим продаж); не путать с traffic_topup_enabled
+  allow_traffic_topup?: boolean;
   // Докупка трафика
   traffic_topup_enabled: boolean;
   traffic_topup_packages: Record<string, number>;
@@ -96,7 +98,7 @@ export interface TariffDetail {
   lava_product_id?: string | null;
   panel_tag?: string | null;
   // Режим сброса трафика
-  traffic_reset_mode: string | null; // 'DAY', 'WEEK', 'MONTH', 'MONTH_ROLLING', 'NO_RESET', null = глобальная настройка
+  traffic_reset_mode: string | null; // 'DAY', 'WEEK', 'MONTH', 'MONTH_ROLLING', 'MONTH_PAID_PERIOD', 'NO_RESET', null = глобальная настройка
   // Внешний сквад Remnawave
   external_squad_uuid: string | null;
   trial_duration_days?: number | null;
@@ -132,6 +134,8 @@ export interface TariffCreateRequest {
   traffic_price_per_gb_kopeks?: number;
   min_traffic_gb?: number;
   max_traffic_gb?: number;
+  // Докупка из общих пакетов (классический режим продаж); не путать с traffic_topup_enabled
+  allow_traffic_topup?: boolean;
   // Докупка трафика
   traffic_topup_enabled?: boolean;
   traffic_topup_packages?: Record<string, number>;
@@ -184,6 +188,8 @@ export interface TariffUpdateRequest {
   traffic_price_per_gb_kopeks?: number;
   min_traffic_gb?: number;
   max_traffic_gb?: number;
+  // Докупка из общих пакетов (классический режим продаж); не путать с traffic_topup_enabled
+  allow_traffic_topup?: boolean;
   // Докупка трафика
   traffic_topup_enabled?: boolean;
   traffic_topup_packages?: Record<string, number>;

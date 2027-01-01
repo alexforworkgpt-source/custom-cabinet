@@ -120,3 +120,18 @@ test('falls back to the generic icon if a client logo cannot load', async ({ pag
   await expect(page.locator('header img')).toBeHidden();
   await expect(page.getByRole('link', { name: 'Открыть Happ' })).toHaveAttribute('href', target);
 });
+
+test('Mini App preserves raw plus signs and names DoDo and Nimb without a store link', async ({
+  page,
+}) => {
+  for (const [scheme, name] of [
+    ['dodoapp', 'DoDo'],
+    ['nimb', 'Nimb'],
+  ]) {
+    const url = target.replace('happ:', scheme + ':');
+    await page.goto(redirect(url).replaceAll('%2B', '+'));
+    await expect(page.locator('#manualBtn')).toHaveAttribute('href', url, { timeout: 1500 });
+    await expect(page.getByRole('heading')).toHaveText('Открываем ' + name);
+    await expect(page.getByRole('link', { name: /Установить/ })).toHaveCount(0);
+  }
+});

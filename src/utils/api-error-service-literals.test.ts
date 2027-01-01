@@ -26,6 +26,8 @@ const codes = [
   ['subscription_expired', 'expiredCannotSwitch'],
   ['trial_cannot_switch', 'trialCannotSwitch'],
   ['free_tariff_cannot_switch', 'freeCannotSwitch'],
+  ['switch_terms_changed', 'switchTermsChanged'],
+  ['paid_to_free_switch_blocked', 'paidToFreeBlocked'],
 ] as const;
 function error(detail: unknown, status = 400) {
   return Object.freeze({
@@ -33,8 +35,8 @@ function error(detail: unknown, status = 400) {
     response: Object.freeze({ status, data: Object.freeze({ detail }) }),
   });
 }
-it('has 57 service literals unique across all categories', () => {
-  expect(SERVICE_ERROR_LITERAL_KEYS).toHaveLength(57);
+it('has 58 service literals unique across all categories', () => {
+  expect(SERVICE_ERROR_LITERAL_KEYS).toHaveLength(58);
   const entries = [
     ...SERVICE_ERROR_LITERAL_KEYS,
     ...PURCHASE_ERROR_LITERAL_KEYS,

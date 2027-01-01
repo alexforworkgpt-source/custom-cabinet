@@ -1,3 +1,4 @@
+import { usePermissionStore } from '@/store/permissions';
 import { useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +20,7 @@ import { getFlagEmoji as getCountryFlag } from '../utils/subscriptionHelpers';
 import { Skeleton, SkeletonGroup } from '../components/ui/skeleton';
 
 export default function AdminServers() {
+  const canEdit = usePermissionStore((state) => state.hasPermission('servers:edit'));
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -74,14 +76,16 @@ export default function AdminServers() {
             <p className="text-sm text-dark-400">{t('admin.servers.subtitle')}</p>
           </div>
         </div>
-        <button
-          onClick={() => syncMutation.mutate()}
-          disabled={syncMutation.isPending}
-          className="flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600 disabled:opacity-50"
-        >
-          <SyncIcon />
-          {syncMutation.isPending ? t('admin.servers.syncing') : t('admin.servers.sync')}
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => syncMutation.mutate()}
+            disabled={syncMutation.isPending}
+            className="flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600 disabled:opacity-50"
+          >
+            <SyncIcon />
+            {syncMutation.isPending ? t('admin.servers.syncing') : t('admin.servers.sync')}
+          </button>
+        )}
       </div>
 
       {/* Servers List */}
@@ -92,12 +96,14 @@ export default function AdminServers() {
       ) : servers.length === 0 ? (
         <div className="py-12 text-center">
           <p className="text-dark-400">{t('admin.servers.noServers')}</p>
-          <button
-            onClick={() => syncMutation.mutate()}
-            className="mt-4 text-accent-400 hover:text-accent-300"
-          >
-            {t('admin.servers.syncNow')}
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => syncMutation.mutate()}
+              className="mt-4 text-accent-400 hover:text-accent-300"
+            >
+              {t('admin.servers.syncNow')}
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
@@ -148,41 +154,47 @@ export default function AdminServers() {
 
                 <div className="flex items-center gap-2">
                   {/* Toggle Available */}
-                  <button
-                    onClick={() => toggleMutation.mutate(server.id)}
-                    className={`rounded-lg p-2 transition-colors ${
-                      server.is_available
-                        ? 'bg-error-500/20 text-error-400 hover:bg-error-500/30'
-                        : 'bg-success-500/20 text-success-400 hover:bg-success-500/30'
-                    }`}
-                    title={
-                      server.is_available ? t('admin.servers.disable') : t('admin.servers.enable')
-                    }
-                  >
-                    {server.is_available ? <XIcon /> : <CheckIcon />}
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => toggleMutation.mutate(server.id)}
+                      className={`rounded-lg p-2 transition-colors ${
+                        server.is_available
+                          ? 'bg-error-500/20 text-error-400 hover:bg-error-500/30'
+                          : 'bg-success-500/20 text-success-400 hover:bg-success-500/30'
+                      }`}
+                      title={
+                        server.is_available ? t('admin.servers.disable') : t('admin.servers.enable')
+                      }
+                    >
+                      {server.is_available ? <XIcon /> : <CheckIcon />}
+                    </button>
+                  )}
 
                   {/* Toggle Trial */}
-                  <button
-                    onClick={() => toggleTrialMutation.mutate(server.id)}
-                    className={`rounded-lg p-2 transition-colors ${
-                      server.is_trial_eligible
-                        ? 'bg-warning-500/20 text-warning-400 hover:bg-warning-500/30'
-                        : 'bg-dark-700 text-dark-400 hover:bg-dark-600'
-                    }`}
-                    title={t('admin.servers.toggleTrial')}
-                  >
-                    <GiftIcon />
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => toggleTrialMutation.mutate(server.id)}
+                      className={`rounded-lg p-2 transition-colors ${
+                        server.is_trial_eligible
+                          ? 'bg-warning-500/20 text-warning-400 hover:bg-warning-500/30'
+                          : 'bg-dark-700 text-dark-400 hover:bg-dark-600'
+                      }`}
+                      title={t('admin.servers.toggleTrial')}
+                    >
+                      <GiftIcon />
+                    </button>
+                  )}
 
                   {/* Edit */}
-                  <button
-                    onClick={() => navigate(`/admin/servers/${server.id}/edit`)}
-                    className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100"
-                    title={t('admin.servers.edit')}
-                  >
-                    <EditIcon />
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => navigate(`/admin/servers/${server.id}/edit`)}
+                      className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100"
+                      title={t('admin.servers.edit')}
+                    >
+                      <EditIcon />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

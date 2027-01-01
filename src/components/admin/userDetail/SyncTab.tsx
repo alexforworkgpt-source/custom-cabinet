@@ -1,3 +1,5 @@
+import { Button } from '@/components/primitives/Button';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDownIcon, ArrowUpIcon } from '@/components/icons';
 import type {
@@ -18,14 +20,62 @@ export interface SyncTabProps {
   activeSubscriptionId: number | null;
   onActiveSubscriptionChange: (id: number | null) => void;
   actionLoading: boolean;
-  onSyncFromPanel: () => void;
+  syncFailed?: boolean;
+  onSyncFromPanel: (allowUnconfirmedEmail?: boolean) => void;
   onSyncToPanel: () => void;
   locale: string;
+}
+
+function ConfirmBinding({
+  user,
+  actionLoading,
+  onSyncFromPanel,
+}: Pick<SyncTabProps, 'user' | 'actionLoading' | 'onSyncFromPanel'>) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <div className="space-y-3 rounded-xl border border-warning-500/30 bg-warning-500/10 p-4">
+      <p role="alert" className="text-sm text-warning-400">
+        {t('admin.syncUnconfirmedEmailWarning')}
+      </p>
+      <div className="break-all text-sm text-dark-100">
+        #{user.id} · {user.email}
+      </div>
+      {confirming ? (
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" onClick={() => setConfirming(false)}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            disabled={actionLoading}
+            onClick={() => {
+              setConfirming(false);
+              onSyncFromPanel(true);
+            }}
+          >
+            {t('common.confirm')}
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={actionLoading || !user.email}
+          onClick={() => setConfirming(true)}
+        >
+          {t('admin.syncBindAnyway')}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 export function SyncTab({
   user,
   syncStatus,
+  syncFailed,
   userSubscriptions,
   activeSubscriptionId,
   onActiveSubscriptionChange,
@@ -35,6 +85,7 @@ export function SyncTab({
   locale,
 }: SyncTabProps) {
   const { t } = useTranslation();
+  const requiresConsent = syncStatus?.matched_by_unconfirmed_email;
   const comparisonRows = syncStatus ? panelSyncRows(syncStatus) : [];
   const hasRealDifferences = comparisonRows.some((row) => row.differs);
   const hasGraceOverlay = comparisonRows.some((row) => row.byGrace);
@@ -62,7 +113,12 @@ export function SyncTab({
       )}
 
       {/* Sync status */}
-      {syncStatus && (
+      {syncFailed && (
+        <p role="alert" className="text-sm text-error-400">
+          {t('admin.syncFailed')}
+        </p>
+      )}
+      {syncStatus && !syncFailed && !requiresConsent && (
         <div
           className={`rounded-xl border p-4 ${hasRealDifferences ? 'border-warning-500/30 bg-warning-500/10' : hasGraceOverlay ? 'border-accent-500/30 bg-accent-500/10' : 'border-success-500/30 bg-success-500/10'}`}
         >
@@ -178,21 +234,37 @@ export function SyncTab({
         </div>
       </div>
 
+      {requiresConsent && (
+        <ConfirmBinding
+          key={JSON.stringify([
+            user.id,
+            user.email,
+            activeSubscriptionId,
+            syncStatus.subscription_id,
+            syncStatus.remnawave_id,
+          ])}
+          user={user}
+          actionLoading={actionLoading}
+          onSyncFromPanel={onSyncFromPanel}
+        />
+      )}
       {/* Sync buttons */}
-      <div className="grid grid-cols-2 gap-3">
-        <button
-          onClick={onSyncFromPanel}
-          disabled={actionLoading}
-          className="flex flex-col items-center justify-center gap-2 rounded-xl border border-accent-500/30 bg-accent-500/10 p-4 text-accent-400 transition-all hover:bg-accent-500/20 disabled:opacity-50"
-        >
-          <ArrowDownIcon className={`h-6 w-6 ${actionLoading ? 'animate-pulse' : ''}`} />
-          <span className="text-center text-xs font-medium">
-            {t('admin.users.detail.sync.fromPanel')}
-          </span>
-        </button>
+      <div className={requiresConsent ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
+        {!requiresConsent && (
+          <button
+            onClick={() => onSyncFromPanel()}
+            disabled={actionLoading || !syncStatus}
+            className="flex flex-col items-center justify-center gap-2 rounded-xl border border-accent-500/30 bg-accent-500/10 p-4 text-accent-400 transition-all hover:bg-accent-500/20 disabled:opacity-50"
+          >
+            <ArrowDownIcon className={`h-6 w-6 ${actionLoading ? 'animate-pulse' : ''}`} />
+            <span className="text-center text-xs font-medium">
+              {t('admin.users.detail.sync.fromPanel')}
+            </span>
+          </button>
+        )}
         <button
           onClick={onSyncToPanel}
-          disabled={actionLoading}
+          disabled={actionLoading || !syncStatus}
           className="flex flex-col items-center justify-center gap-2 rounded-xl border border-accent-500/30 bg-accent-500/10 p-4 text-accent-400 transition-all hover:bg-accent-500/20 disabled:opacity-50"
         >
           <ArrowUpIcon className={`h-6 w-6 ${actionLoading ? 'animate-pulse' : ''}`} />

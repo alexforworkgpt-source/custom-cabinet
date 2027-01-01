@@ -33,3 +33,18 @@ describe('shared source contract', () => {
     expect(resolveAdminBackTarget({ backTo: '//example.test' }, '/admin')).toBe('/admin');
   });
 });
+
+it('direct raffle detail returns to profile without the single-item redirect', () => {
+  for (const pathname of ['/raffles/7', '/raffles/7/', '/raffles/profile']) {
+    expect(resolveNativeBackAction({ depth: 0, pathname, search: '', state: null })).toEqual({
+      kind: 'replace',
+      to: '/profile',
+    });
+    expect(resolveNativeBackAction({ depth: 1, pathname, search: '', state: null })).toEqual({
+      kind: 'history',
+    });
+  }
+  expect(
+    resolveNativeBackAction({ depth: 0, pathname: '/raffles/7/tickets', search: '', state: null }),
+  ).toEqual({ kind: 'replace', to: '/raffles/7' });
+});

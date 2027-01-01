@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlatformProvider } from '@/platform/PlatformProvider';
+import AdminBroadcastCreate from './AdminBroadcastCreate';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -58,8 +59,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-async function renderPage(entry: string | { pathname: string; search: string; state: unknown }) {
-  const AdminBroadcastCreate = (await import('./AdminBroadcastCreate')).default;
+function renderPage(entry: string | { pathname: string; search: string; state: unknown }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -81,7 +81,7 @@ describe('AdminBroadcastCreate email audiences', () => {
       .mockResolvedValueOnce({ id: 900 })
       .mockRejectedValueOnce({ response: { data: { detail: 'Email failed' } } })
       .mockResolvedValueOnce({ id: 901 });
-    await renderPage('/admin/broadcasts/create');
+    renderPage('/admin/broadcasts/create');
     fireEvent.click(screen.getByText('admin.broadcasts.enableEmail'));
     await screen.findByRole('option', { name: 'admin.broadcasts.filterGroups.promo_group' });
     for (const field of screen.getAllByRole('combobox', {
@@ -113,7 +113,7 @@ describe('AdminBroadcastCreate email audiences', () => {
     ]);
   });
   it('opens a direct-user email preset and sends its stable internal ID as an audience rule', async () => {
-    await renderPage({
+    renderPage({
       pathname: '/admin/broadcasts/create',
       search: '?email_user=42',
       state: { emailUserLabel: 'egor@example.com' },
@@ -159,13 +159,13 @@ describe('AdminBroadcastCreate email audiences', () => {
   });
 
   it('keeps a direct-user target identifiable after reload without router state', async () => {
-    await renderPage('/admin/broadcasts/create?email_user=42');
+    renderPage('/admin/broadcasts/create?email_user=42');
 
     expect(await screen.findByDisplayValue('#42')).toBeTruthy();
   });
 
   it('offers promo_group_<id> through the email audience rule editor', async () => {
-    await renderPage('/admin/broadcasts/create');
+    renderPage('/admin/broadcasts/create');
     fireEvent.click(screen.getByText('admin.broadcasts.enableEmail'));
     fireEvent.click(screen.getByText('admin.broadcasts.enableTelegram'));
 
@@ -190,7 +190,7 @@ describe('AdminBroadcastCreate email audiences', () => {
   });
 
   it('ignores an invalid email_user query parameter', async () => {
-    await renderPage('/admin/broadcasts/create?email_user=abc');
+    renderPage('/admin/broadcasts/create?email_user=abc');
 
     expect(screen.queryByText(/admin\.broadcasts\.singleUser/)).toBeNull();
     expect(api.previewEmail).not.toHaveBeenCalled();

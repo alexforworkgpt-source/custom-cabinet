@@ -1,3 +1,5 @@
+import type { AccountTariffChoiceAnswer, PublicTariffChoiceAnswer } from '@/utils/tariffChoice';
+import { hasBot54Contract } from '@/config/upstreamBotContract';
 import apiClient from './client';
 import type { AnimationConfig } from '@/components/ui/backgrounds/types';
 
@@ -146,6 +148,20 @@ export interface PurchaseStatus {
   is_claimable: boolean;
   claim_url: string | null;
   bot_claim_link: string | null;
+  /** Credited to an account that existed before the purchase: no link, password or sign-in here. */
+  account_login_required?: boolean;
+  /** Paid onto a separate account without email or password: only the auto-login opens it. */
+  separate_account?: boolean;
+  /** `failed` because the money was returned, not because the payment did not go through. */
+  refunded?: boolean;
+}
+
+/** A landing purchase credited to the signed-in user's account and waiting for activation. */
+export interface PendingLandingPurchase {
+  token: string;
+  tariff_name: string | null;
+  period_days: number;
+  paid_at: string | null;
 }
 
 /** Result returned to the recipient after a successful web (email) gift claim. */
@@ -156,6 +172,7 @@ export interface GiftClaimResult {
   subscription_url: string | null;
   subscription_crypto_link: string | null;
   auto_login_token: string | null;
+  account_login_required?: boolean;
 }
 
 /** Locale dict for multi-language text fields (admin API) */
@@ -293,24 +310,60 @@ export const landingApi = {
   },
 
   getPurchaseStatus: async (token: string): Promise<PurchaseStatus> => {
-    const response = await apiClient.get(`/cabinet/landing/purchase/${token}`);
+    const response = await apiClient.get(`/cabinet/landing/purchase/${encodeURIComponent(token)}`);
     return response.data;
   },
 
-  activatePurchase: async (token: string): Promise<PurchaseStatus> => {
-    const response = await apiClient.post(`/cabinet/landing/activate/${token}`);
+  activatePurchase: async (
+    token: string,
+    answer?: PublicTariffChoiceAnswer,
+  ): Promise<PurchaseStatus> => {
+    const response = await apiClient.post(
+      `/cabinet/landing/activate/${encodeURIComponent(token)}`,
+      { ask_tariff_choice: true, ...answer },
+    );
+    return response.data;
+  },
+
+  // Signed-in owner: landing purchases credited to this account and waiting for activation.
+  getMyPendingPurchases: async (): Promise<PendingLandingPurchase[]> => {
+    if (!hasBot54Contract()) return [];
+    const response = await apiClient.get<PendingLandingPurchase[]>(
+      '/cabinet/landing/purchases/pending',
+    );
+    return response.data;
+  },
+
+  // Multi-tariff: without an answer the server asks (409 tariff_choice_required with
+  // the owner's subscriptions of this tariff); the retry carries the answer.
+  activateMyPurchase: async (
+    token: string,
+    answer?: AccountTariffChoiceAnswer,
+  ): Promise<PurchaseStatus> => {
+    if (!hasBot54Contract()) throw new Error('Owner activation unavailable');
+    const response = await apiClient.post<PurchaseStatus>(
+      `/cabinet/landing/purchase/${encodeURIComponent(token)}/activate`,
+      { ask_tariff_choice: true, ...answer },
+    );
     return response.data;
   },
 
   // Public gift claim page data (no auth — the token is the bearer secret).
   getGiftClaim: async (token: string): Promise<PurchaseStatus> => {
-    const response = await apiClient.get(`/cabinet/landing/gift/${token}`);
+    const response = await apiClient.get(`/cabinet/landing/gift/${encodeURIComponent(token)}`);
     return response.data;
   },
 
   // Web (email) arm of the gift claim — binds the gift to the given email account.
-  claimGift: async (token: string, email: string): Promise<GiftClaimResult> => {
-    const response = await apiClient.post(`/cabinet/landing/gift/${token}/claim`, { email });
+  claimGift: async (
+    token: string,
+    email: string,
+    answer?: PublicTariffChoiceAnswer,
+  ): Promise<GiftClaimResult> => {
+    const response = await apiClient.post(
+      `/cabinet/landing/gift/${encodeURIComponent(token)}/claim`,
+      { email, ask_tariff_choice: true, ...answer },
+    );
     return response.data;
   },
 };

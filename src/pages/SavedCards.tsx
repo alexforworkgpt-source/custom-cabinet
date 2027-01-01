@@ -13,6 +13,8 @@ import type { SbpRecurringInfo, SubscriptionListItem } from '../types';
 
 import { Card } from '@/components/data-display/Card';
 import { Button } from '@/components/primitives/Button';
+import { useAuthStore } from '@/store/auth';
+import { SavedMethodLabel, SavedMethodIcon } from '@/components/SavedPaymentMethod';
 import { BackIcon } from '@/components/icons';
 import { fadeIn } from '@/components/motion/transitions';
 import { PageEntrance } from '@/components/motion/PageEntrance';
@@ -52,6 +54,7 @@ export default function SavedCards() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const owner = useAuthStore((state) => state.user?.id);
   const confirmDelete = useDestructiveConfirm();
 
   const {
@@ -59,7 +62,7 @@ export default function SavedCards() {
     isLoading,
     isError,
   } = useQuery({
-    queryKey: ['saved-cards'],
+    queryKey: ['saved-cards', owner],
     queryFn: balanceApi.getSavedCards,
   });
   const savedCards = savedCardsData?.cards;
@@ -228,14 +231,13 @@ export default function SavedCards() {
               {savedCards.map((card) => (
                 <div
                   key={card.id}
-                  className="flex items-center justify-between rounded-linear border border-dark-700/30 bg-dark-800/30 p-4"
+                  className="flex flex-col justify-between gap-3 rounded-linear border border-dark-700/30 bg-dark-800/30 p-4 sm:flex-row sm:items-center"
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="text-xl">💳</span>
-                    <div>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <SavedMethodIcon method={card} />
+                    <div className="min-w-0 [overflow-wrap:anywhere]">
                       <div className="font-medium text-dark-100">
-                        {card.title ||
-                          `${card.card_type || t('balance.savedCards.card')} ${card.card_last4 ? `*${card.card_last4}` : ''}`}
+                        <SavedMethodLabel method={card} />
                       </div>
                       <div className="text-xs text-dark-500">
                         {t('balance.savedCards.linkedAt', {
@@ -249,7 +251,8 @@ export default function SavedCards() {
                     size="sm"
                     onClick={() => handleDeleteCard(card.id)}
                     loading={deletingCardId === card.id}
-                    className="text-error-400 hover:text-error-300"
+                    className="touch-target shrink-0 text-error-400 hover:text-error-300"
+                    aria-label={t('balance.savedCards.unlink')}
                   >
                     {t('balance.savedCards.unlink')}
                   </Button>

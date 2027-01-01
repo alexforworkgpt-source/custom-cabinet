@@ -1,3 +1,4 @@
+import { Toggle } from '@/components/admin/Toggle';
 import { useState, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -58,6 +59,7 @@ export default function AdminTariffCreate() {
   const [trialDurationDays, setTrialDurationDays] = useState<number | ''>('');
 
   // Traffic topup
+  const [allowTrafficTopup, setAllowTrafficTopup] = useState(true);
   const [trafficTopupEnabled, setTrafficTopupEnabled] = useState(false);
   const [maxTopupTrafficGb, setMaxTopupTrafficGb] = useState<number | ''>(0);
   const [trafficTopupPackages, setTrafficTopupPackages] = useState<Record<string, number>>({});
@@ -133,6 +135,7 @@ export default function AdminTariffCreate() {
       setLavaProductId(data.lava_product_id || '');
       setPanelTag(data.panel_tag || '');
       setTrialDurationDays(data.trial_duration_days ?? '');
+      setAllowTrafficTopup(data.allow_traffic_topup ?? true);
       setTrafficTopupEnabled(data.traffic_topup_enabled || false);
       setMaxTopupTrafficGb(data.max_topup_traffic_gb || 0);
       setTrafficTopupPackages(data.traffic_topup_packages || {});
@@ -186,6 +189,7 @@ export default function AdminTariffCreate() {
       allowed_squads: selectedSquads,
       external_squad_uuid: selectedExternalSquad || null,
       promo_group_ids: selectedPromoGroups,
+      allow_traffic_topup: allowTrafficTopup,
       traffic_topup_enabled: trafficTopupEnabled,
       traffic_topup_packages: trafficTopupPackages,
       max_topup_traffic_gb: toNumber(maxTopupTrafficGb),
@@ -1106,11 +1110,17 @@ export default function AdminTariffCreate() {
                   labelKey: 'admin.tariffs.resetModeMonthRolling',
                   emoji: '🔄',
                 },
+                {
+                  value: 'MONTH_PAID_PERIOD',
+                  labelKey: 'admin.tariffs.resetModeMonthPaidPeriod',
+                  emoji: '💳',
+                },
                 { value: 'NO_RESET', labelKey: 'admin.tariffs.resetModeNever', emoji: '🚫' },
               ].map((option) => (
                 <button
                   key={option.value || 'global'}
                   type="button"
+                  aria-pressed={trafficResetMode === option.value}
                   onClick={() => setTrafficResetMode(option.value)}
                   className={`rounded-lg p-3 text-left text-sm transition-colors ${
                     trafficResetMode === option.value
@@ -1124,6 +1134,11 @@ export default function AdminTariffCreate() {
                 </button>
               ))}
             </div>
+            {trafficResetMode === 'MONTH_PAID_PERIOD' && (
+              <p className="text-xs text-dark-400">
+                {t('admin.tariffs.resetModeMonthPaidPeriodDesc')}
+              </p>
+            )}
           </div>
 
           {/* Promo Groups */}
@@ -1175,6 +1190,20 @@ export default function AdminTariffCreate() {
           {/* Tariff status */}
           <div className="card space-y-3">
             <h4 className="text-sm font-medium text-dark-200">{t('admin.tariffs.statusTitle')}</h4>
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-dark-800 p-3">
+              <div>
+                <span className="text-sm font-medium text-dark-200">
+                  {t('admin.tariffs.allowTrafficTopupLabel')}
+                </span>
+                <p className="text-xs text-dark-500">{t('admin.tariffs.allowTrafficTopupHint')}</p>
+              </div>
+              <Toggle
+                checked={allowTrafficTopup}
+                onChange={() => setAllowTrafficTopup((enabled) => !enabled)}
+                aria-label={t('admin.tariffs.allowTrafficTopupLabel')}
+                className="shrink-0"
+              />
+            </div>
             {/* Active toggle */}
             <div className="flex items-center justify-between rounded-lg bg-dark-800 p-3">
               <div>

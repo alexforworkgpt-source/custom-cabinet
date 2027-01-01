@@ -133,7 +133,8 @@
     <script>
         (function() {
             const params = new URLSearchParams(window.location.search);
-            const url = params.get('url');
+            // Preserve literal plus signs in subscription data as well as encoded %2B.
+            const url = new URLSearchParams(window.location.search.replaceAll('+', '%2B')).get('url');
             const ru = /^ru(-|$)/i.test(params.get('lang') || '');
             document.documentElement.lang = ru ? 'ru' : 'en';
             let theme;
@@ -169,6 +170,7 @@
             const scheme = url.split(':', 1)[0].toLowerCase();
             const name = new Map([
                 ['happ', 'Happ'], ['incy', 'INCY'], ['hiddify', 'Hiddify'],
+                ['dodoapp', 'DoDo'], ['nimb', 'Nimb'],
                 ['flclash', 'FlClash'], ['clash', 'Clash Meta'], ['sing-box', 'sing-box'],
                 ['v2rayng', 'v2rayNG'], ['v2raytun', 'v2RayTun'], ['streisand', 'Streisand'],
                 ['shadowrocket', 'Shadowrocket'], ['sub', 'Shadowrocket'], ['surge', 'Surge'],

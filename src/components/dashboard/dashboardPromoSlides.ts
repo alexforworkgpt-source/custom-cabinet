@@ -1,4 +1,6 @@
+import type { RaffleBanner } from '@/api/raffles';
 export type DashboardPromoSlideId =
+  | 'raffle'
   | 'telegram'
   | 'email'
   | 'connection'
@@ -11,6 +13,7 @@ export interface DashboardPromoSlide {
   id: DashboardPromoSlideId;
   href: string;
   external?: boolean;
+  banner?: RaffleBanner;
 }
 
 export interface DashboardPromoSlideSelection {

@@ -35,7 +35,7 @@ test('audience preview uses the existing responsive overlay and restores keyboar
       '/api/cabinet/auth/me/is-admin': { is_admin: true },
       '/api/cabinet/admin/tickets/notifications/unread-count': { unread_count: 0 },
       '/api/cabinet/auth/me/permissions': {
-        permissions: ['broadcasts:read', 'broadcasts:create', 'users:read'],
+        permissions: ['broadcasts:read', 'broadcasts:send', 'users:read'],
         roles: [],
         role_level: 100,
       },

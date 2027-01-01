@@ -256,8 +256,7 @@ export default function TrialOfferCard({
                   color: '#fff',
                 }
               : {
-                  background:
-                    'linear-gradient(135deg, rgb(var(--color-accent-400)), rgb(var(--color-accent-500)))',
+                  background: 'rgb(var(--color-accent-with-white-text, var(--color-accent-500)))',
                   color: 'rgb(var(--color-on-accent))',
                   boxShadow: '0 4px 20px rgba(var(--color-accent-400), 0.25)',
                 }

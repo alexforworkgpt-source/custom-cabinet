@@ -27,7 +27,9 @@ test('closes a contest game before returning from the section to Profile', async
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByText('Local game instructions', { exact: true })).toBeVisible();
   const dialogHeading = page.getByRole('heading', { name: 'Local contest', level: 2 });
-  await dialogHeading.locator('..').getByRole('button').click();
+  const game = page.getByRole('dialog').filter({ has: dialogHeading });
+  await game.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeFocused();
   await expect(dialogHeading).not.toBeVisible();
   await expect(page.getByRole('heading', { name: 'Contests', level: 1 })).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Back', exact: true }).click();

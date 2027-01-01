@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,6 +46,7 @@ const ticketDetail = (user: AdminTicketUser | null): AdminTicketDetail => ({
 });
 
 const getTicket = vi.fn();
+const replyToTicket = vi.fn();
 
 vi.mock('@/api/admin', () => ({
   adminApi: {
@@ -54,7 +55,7 @@ vi.mock('@/api/admin', () => ({
     getTickets: () => Promise.resolve({ items: [], total: 0, page: 1, per_page: 20, pages: 1 }),
     getTicket: (id: number) => getTicket(id),
     updateTicketStatus: () => Promise.resolve(),
-    replyToTicket: () => Promise.resolve(),
+    replyToTicket,
   },
 }));
 
@@ -110,4 +111,21 @@ describe('имя пользователя в карточке тикета', () 
     expect(await screen.findByText(/Unknown/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Unknown/ })).toBeNull();
   });
+});
+
+it('localizes a refused reply without clearing the draft', async () => {
+  getTicket.mockResolvedValue(ticketDetail(ticketUser));
+  replyToTicket.mockRejectedValueOnce({
+    isAxiosError: true,
+    response: { status: 404, data: { detail: 'Ticket not found' } },
+  });
+  await renderTicket();
+  const input = (await screen.findByPlaceholderText(
+    'admin.tickets.replyPlaceholder',
+  )) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: 'Local draft' } });
+  if (!input.form) throw new Error('missing form');
+  fireEvent.submit(input.form);
+  expect(await screen.findByText('apiErrors.ticketNotFound')).toBeTruthy();
+  expect(input.value).toBe('Local draft');
 });

@@ -1,3 +1,4 @@
+import { tariffPurchaseTarget } from '@/utils/tariffPurchaseTarget';
 import apiClient from './client';
 import { hasRenewalOperationContract } from '../config/upstreamBotContract';
 import {
@@ -109,6 +110,7 @@ export interface PayHotRecurringInfo {
 
 export const subscriptionApi = {
   quotePayHotRecurring: async (body: {
+    as_copy?: boolean;
     tariff_id: number | null;
     period_days: number;
     device_limit?: number;
@@ -155,6 +157,7 @@ export const subscriptionApi = {
   },
 
   quoteCisPayRecurring: async (body: {
+    as_copy?: boolean;
     tariff_id: number;
     period_days: number;
     device_limit?: number;
@@ -573,6 +576,7 @@ export const subscriptionApi = {
     tariffId: number,
     subscriptionId?: number,
     selectedDeviceLimit?: number,
+    asCopy?: boolean,
   ): Promise<{
     amount_kopeks: number;
     charge_days: number;
@@ -584,10 +588,13 @@ export const subscriptionApi = {
   }> => {
     const response = await apiClient.get(
       `/cabinet/subscription/${provider}-recurrent/purchase-preview`,
-      withSubId(subscriptionId, {
-        tariff_id: tariffId,
-        selected_device_limit: selectedDeviceLimit,
-      }),
+      {
+        params: {
+          tariff_id: tariffId,
+          selected_device_limit: selectedDeviceLimit,
+          ...tariffPurchaseTarget(asCopy, subscriptionId),
+        },
+      },
     );
     return response.data;
   },
@@ -596,11 +603,18 @@ export const subscriptionApi = {
     tariffId: number,
     subscriptionId?: number,
     selection?: { selected_device_limit: number; quote_id: string; checkout_id: string },
+    asCopy?: boolean,
   ): Promise<{ status: string; redirect_url: string | null; subscription_id: number }> => {
     const response = await apiClient.post(
       '/cabinet/subscription/platega-recurrent/purchase',
       {},
-      withSubId(subscriptionId, { tariff_id: tariffId, ...selection }),
+      {
+        params: {
+          tariff_id: tariffId,
+          ...selection,
+          ...tariffPurchaseTarget(asCopy, subscriptionId),
+        },
+      },
     );
     return response.data;
   },
@@ -641,11 +655,18 @@ export const subscriptionApi = {
     tariffId: number,
     subscriptionId?: number,
     selection?: { selected_device_limit: number; quote_id: string; checkout_id: string },
+    asCopy?: boolean,
   ): Promise<{ status: string; redirect_url: string | null; subscription_id: number }> => {
     const response = await apiClient.post(
       '/cabinet/subscription/lava-recurrent/purchase',
       {},
-      withSubId(subscriptionId, { tariff_id: tariffId, ...selection }),
+      {
+        params: {
+          tariff_id: tariffId,
+          ...selection,
+          ...tariffPurchaseTarget(asCopy, subscriptionId),
+        },
+      },
     );
     return response.data;
   },
@@ -683,11 +704,18 @@ export const subscriptionApi = {
     tariffId: number,
     subscriptionId?: number,
     selection?: { selected_device_limit: number; quote_id: string; checkout_id: string },
+    asCopy?: boolean,
   ): Promise<{ status: string; redirect_url: string | null; subscription_id: number }> => {
     const response = await apiClient.post(
       '/cabinet/subscription/cashera-recurrent/purchase',
       {},
-      withSubId(subscriptionId, { tariff_id: tariffId, ...selection }),
+      {
+        params: {
+          tariff_id: tariffId,
+          ...selection,
+          ...tariffPurchaseTarget(asCopy, subscriptionId),
+        },
+      },
     );
     return response.data;
   },
@@ -744,6 +772,7 @@ export const subscriptionApi = {
   },
 
   previewTariffPurchase: async (parameters: {
+    as_copy?: boolean;
     tariff_id: number;
     period_days: number;
     traffic_gb?: number;
@@ -771,6 +800,7 @@ export const subscriptionApi = {
     subscriptionId?: number,
     checkoutId?: string,
     devices?: { selected_device_limit: number; quote_id: string },
+    asCopy?: boolean,
   ): Promise<{
     success: boolean;
     already_processed?: boolean;
@@ -787,7 +817,7 @@ export const subscriptionApi = {
       tariff_id: tariffId,
       period_days: periodDays,
       traffic_gb: trafficGb,
-      subscription_id: subscriptionId,
+      ...tariffPurchaseTarget(asCopy, subscriptionId),
       checkout_id: checkoutId,
       ...devices,
       yandex_cid: getYandexCid() || undefined,
@@ -912,6 +942,12 @@ export const subscriptionApi = {
     missing_amount_kopeks: number;
     missing_amount_label: string;
     is_upgrade: boolean;
+    new_traffic_limit_gb?: number;
+    kept_traffic_gb?: number;
+    current_device_limit?: number;
+    new_device_limit?: number;
+    extra_devices?: number;
+    extra_devices_cost_kopeks?: number;
     base_upgrade_cost_kopeks?: number;
     discount_percent?: number;
     discount_kopeks?: number;
@@ -925,7 +961,8 @@ export const subscriptionApi = {
 
   switchTariff: async (
     tariffId: number,
-    subscriptionId?: number,
+    subscriptionId: number | undefined,
+    shown: { upgradeCostKopeks: number; deviceLimit?: number },
   ): Promise<{
     success: boolean;
     message: string;
@@ -940,7 +977,13 @@ export const subscriptionApi = {
     const response = await apiClient.post(
       '/cabinet/subscription/tariff/switch',
       ...bodyWithSubId(
-        { tariff_id: tariffId, period_days: 30, yandex_cid: getYandexCid() || undefined },
+        {
+          tariff_id: tariffId,
+          period_days: 30,
+          yandex_cid: getYandexCid() || undefined,
+          expected_upgrade_cost_kopeks: shown.upgradeCostKopeks,
+          ...(shown.deviceLimit != null ? { expected_device_limit: shown.deviceLimit } : {}),
+        },
         subscriptionId,
       ),
     );

@@ -359,20 +359,25 @@ test('does not restore legacy user navigation on admin routes', async ({ page })
   await prepareAuthenticatedPage(page, {
     responses: {
       '/api/cabinet/auth/me/is-admin': { is_admin: true },
+      '/api/cabinet/auth/me/permissions': {
+        permissions: ['apps:read'],
+        roles: ['operator'],
+        role_level: 10,
+      },
       '/api/cabinet/admin/apps/remnawave/status': { enabled: false, config_uuid: null },
       '/api/cabinet/admin/apps/remnawave/configs': [],
     },
   });
 
   await page.goto('/admin/apps');
+  await expect(page.getByRole('heading', { name: 'App Management' })).toBeVisible();
   const isMobile = (page.viewportSize()?.width ?? 1280) < 1024;
   if (isMobile) {
     await expect(page.locator('nav.fixed')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Open menu' }).click();
+    await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+    await page.goto('/admin');
   }
-  const navigation = isMobile
-    ? page.locator('.mobile-menu-content nav')
-    : page.locator('header nav');
+  const navigation = isMobile ? page.locator('nav:visible') : page.locator('header nav');
 
   await expect(page.getByRole('link', { name: 'Balance', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^Subscriptions?$/ })).toHaveCount(0);
@@ -382,18 +387,29 @@ test('does not restore legacy user navigation on admin routes', async ({ page })
   await expect(navigation.getByRole('link', { name: 'Profile', exact: true })).toBeVisible();
 });
 
-test('keeps the mobile Admin theme control at least 44 by 44 pixels', async ({ page }) => {
-  test.skip((page.viewportSize()?.width ?? 1280) >= 1024, 'Mobile Admin header only');
+test('keeps the mobile theme control accessible from Admin and at least 44 by 44 pixels', async ({
+  page,
+}) => {
+  test.skip((page.viewportSize()?.width ?? 1280) >= 1024, 'Mobile Admin navigation only');
   await prepareAuthenticatedPage(page, {
     responses: {
       '/api/cabinet/auth/me/is-admin': { is_admin: true },
+      '/api/cabinet/auth/me/permissions': {
+        permissions: ['apps:read'],
+        roles: ['operator'],
+        role_level: 10,
+      },
       '/api/cabinet/admin/apps/remnawave/status': { enabled: false, config_uuid: null },
       '/api/cabinet/admin/apps/remnawave/configs': [],
     },
   });
 
   await page.goto('/admin/apps');
-  const themeButton = page.getByRole('button', { name: /Theme$/ });
+  await expect(page.getByRole('heading', { name: 'App Management' })).toBeVisible();
+  await page.goto('/admin');
+  await page.getByRole('link', { name: 'Profile', exact: true }).click();
+  const themeButton = page.getByRole('button', { name: /^Choose theme:/ });
+  await waitForRestingGeometry(themeButton);
   await expect(themeButton).toBeVisible();
   const themeButtonBox = await themeButton.boundingBox();
   expect(themeButtonBox?.width).toBeGreaterThanOrEqual(44);

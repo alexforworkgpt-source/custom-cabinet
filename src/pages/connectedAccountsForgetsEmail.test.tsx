@@ -48,7 +48,11 @@ vi.mock('@/api/branding', () => ({
 
 vi.mock('@/platform/hooks/usePlatform', () => ({
   useIsTelegram: () => false,
-  usePlatform: () => ({ openLink: vi.fn(), haptic: { impact: vi.fn() } }),
+  usePlatform: () => ({
+    capabilities: { hasNativeDialogs: false },
+    openLink: vi.fn(),
+    haptic: { impact: vi.fn() },
+  }),
 }));
 
 vi.mock('@/store/auth', () => ({

@@ -1,3 +1,4 @@
+import { hasBot54Contract } from '../config/upstreamBotContract';
 import type { SentGift } from '../api/gift';
 
 /**
@@ -12,15 +13,26 @@ import type { SentGift } from '../api/gift';
  * canonical fields; they are still short, so prefer the API values whenever present.
  */
 export interface GiftClaimArtifacts {
-  code: string;
+  code: string | null;
   botLink: string | null;
-  cabinetLink: string;
+  cabinetLink: string | null;
 }
 
+export type GiftClaimSource = Pick<
+  SentGift,
+  'gift_code' | 'bot_claim_url' | 'cabinet_claim_url'
+> & { token?: string | null };
 export function buildGiftClaimArtifacts(
-  gift: Pick<SentGift, 'token' | 'gift_code' | 'bot_claim_url' | 'cabinet_claim_url'>,
+  gift: GiftClaimSource,
   { botUsername, origin }: { botUsername: string; origin: string },
 ): GiftClaimArtifacts {
+  if (hasBot54Contract() || !gift.token) {
+    return {
+      code: gift.gift_code?.trim() || null,
+      botLink: gift.bot_claim_url?.trim() || null,
+      cabinetLink: gift.cabinet_claim_url?.trim() || null,
+    };
+  }
   const shortCode = gift.token.slice(0, 12);
 
   return {

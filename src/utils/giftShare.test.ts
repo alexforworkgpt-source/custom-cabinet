@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildGiftClaimArtifacts } from './giftShare';
 
 /**
@@ -9,6 +9,17 @@ import { buildGiftClaimArtifacts } from './giftShare';
  * выдавала получателю deep link, который бот отказывался открывать. Канонический
  * код бэкенд отдаёт сам: GIFT_ + 59 символов, ровно предел start_param у Telegram.
  */
+
+afterEach(() => vi.unstubAllEnvs());
+
+it('uses only supplied claim data on Bot 5.4 even with a display ID and runtime fallback values', () => {
+  vi.stubEnv('VITE_UPSTREAM_BOT_SHA', 'bbcdac1cd47729b848e125e47917fb25e36794bd');
+  const result = buildGiftClaimArtifacts(
+    { token: 'display-only', gift_code: '  ', cabinet_claim_url: gift.cabinet_claim_url },
+    context,
+  );
+  expect(result).toEqual({ code: null, botLink: null, cabinetLink: gift.cabinet_claim_url });
+});
 
 const TOKEN = 'T'.repeat(64);
 const CANONICAL_CODE = `GIFT_${'T'.repeat(59)}`;
@@ -41,6 +52,7 @@ describe('buildGiftClaimArtifacts', () => {
   });
 
   it('падает обратно на короткий код, когда бэкенд ещё не отдаёт канонический', () => {
+    vi.stubEnv('VITE_UPSTREAM_BOT_SHA', '64beb370e6d69b23d3b651f91033f3b72e9e1f56');
     const legacy = {
       token: TOKEN.slice(0, 12),
       gift_code: null,
@@ -58,6 +70,7 @@ describe('buildGiftClaimArtifacts', () => {
   });
 
   it('не выдумывает ссылку на бота, когда username неизвестен', () => {
+    vi.stubEnv('VITE_UPSTREAM_BOT_SHA', '64beb370e6d69b23d3b651f91033f3b72e9e1f56');
     const legacy = {
       token: TOKEN.slice(0, 12),
       gift_code: null,

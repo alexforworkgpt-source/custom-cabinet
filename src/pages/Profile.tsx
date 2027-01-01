@@ -8,6 +8,7 @@ import { motion } from 'framer-motion';
 import { useAuthStore } from '../store/auth';
 import { useUserAvatar } from '@/hooks/useUserAvatar';
 import { ProfileIdentity } from '@/components/profile/ProfileIdentity';
+import { emailProofState } from '../utils/emailProof';
 import { brandingApi, type EmailAuthEnabled } from '../api/branding';
 import { Card } from '@/components/data-display/Card';
 import { LogoutButton } from '@/components/LogoutButton';
@@ -38,7 +39,7 @@ export default function Profile() {
   const isAdmin = useAuthStore((state) => state.isAdmin);
   const logout = useAuthStore((state) => state.logout);
   const { toggleTheme, isDark, canToggle: canToggleTheme } = useTheme();
-  const { wheelEnabled, hasContests, hasPolls, giftEnabled } = useFeatureFlags();
+  const { wheelEnabled, hasContests, hasRaffles, hasPolls, giftEnabled } = useFeatureFlags();
 
   // Check if email auth is enabled
   const { data: emailAuthConfig } = useQuery<EmailAuthEnabled>({
@@ -90,6 +91,11 @@ export default function Profile() {
                   {user?.email ? (
                     <span className="ms-auto min-w-0 break-all text-right text-sm font-medium text-dark-100">
                       {user.email}
+                      {emailProofState(user) === 'notProven' && (
+                        <span className="block break-normal text-warning-400">
+                          {t('profile.emailNotProven')}
+                        </span>
+                      )}
                     </span>
                   ) : (
                     <Link
@@ -144,6 +150,7 @@ export default function Profile() {
           giftEnabled={giftEnabled}
           wheelEnabled={wheelEnabled}
           hasContests={hasContests}
+          hasRaffles={hasRaffles}
           hasPolls={hasPolls}
         />
       </motion.div>

@@ -1,3 +1,4 @@
+import type { TrafficAccountingSummary } from '@/types';
 import apiClient from './client';
 
 export interface TrafficPurchaseInfo {
@@ -9,7 +10,7 @@ export interface TrafficPurchaseInfo {
   is_expired: boolean;
 }
 
-export interface UserSubscriptionInfo {
+export interface UserSubscriptionInfo extends TrafficAccountingSummary {
   id: number;
   /** Panel identity of this subscription; older backends may omit it. */
   remnawave_id?: number | null;
@@ -103,6 +104,20 @@ export interface UserTransactionItem {
   payment_method: string | null;
   is_completed: boolean;
   created_at: string;
+  /** Set when an admin disputed this payment; referral commissions from it are reversed. */
+  disputed_at?: string | null;
+  dispute_reason?: string | null;
+}
+
+export interface DisputeTransactionResponse {
+  success: boolean;
+  transaction_id: number;
+  disputed_at: string;
+  already_disputed: boolean;
+  earnings_reversed: number;
+  reversed_kopeks: number;
+  debited_kopeks: number;
+  shortfall_kopeks: number;
 }
 
 export interface UserReferralInfo {
@@ -127,6 +142,7 @@ export interface UserDetailResponse {
   balance_rubles: number;
   email: string | null;
   email_verified: boolean;
+  email_proven?: boolean;
   created_at: string;
   updated_at: string | null;
   last_activity: string | null;
@@ -293,6 +309,7 @@ export interface PanelUserInfo {
 }
 
 export interface SyncFromPanelResponse {
+  matched_by_unconfirmed_email?: boolean;
   success: boolean;
   message: string;
   panel_user: PanelUserInfo | null;
@@ -323,6 +340,7 @@ export interface PanelSyncStatusResponse {
   bot_device_limit: number;
   bot_squads: string[];
   panel_found: boolean;
+  matched_by_unconfirmed_email?: boolean;
   panel_status: string | null;
   panel_expire_at: string | null;
   panel_traffic_limit_gb: number;
@@ -404,6 +422,7 @@ export interface UpdateRestrictionsResponse {
 }
 
 export interface SyncFromPanelRequest {
+  allow_unconfirmed_email?: boolean;
   update_subscription?: boolean;
   update_traffic?: boolean;
   create_if_missing?: boolean;
@@ -699,6 +718,24 @@ export const adminUsersApi = {
     limit: number;
   }> => {
     const response = await apiClient.get(`/cabinet/admin/users/${userId}/transactions`, { params });
+    return response.data;
+  },
+
+  disputeTransaction: async (
+    userId: number,
+    transactionId: number,
+    reason?: string,
+  ): Promise<DisputeTransactionResponse> => {
+    const trimmed = reason?.trim();
+    if (trimmed && trimmed.length > 500)
+      throw new RangeError('Dispute reason exceeds 500 characters');
+    const response = await apiClient.post<DisputeTransactionResponse>(
+      `/cabinet/admin/users/${userId}/transactions/${transactionId}/dispute`,
+      trimmed ? { reason: trimmed } : {},
+    );
+    if (response.data.success !== true || response.data.transaction_id !== transactionId) {
+      throw new Error('Unconfirmed dispute');
+    }
     return response.data;
   },
 

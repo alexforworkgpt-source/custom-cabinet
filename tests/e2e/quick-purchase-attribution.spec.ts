@@ -156,7 +156,7 @@ test('keeps quick-purchase contact private when contact storage is blocked @desk
     observedApiRequests.push(observeRequest(route.request()));
     return route.fulfill({
       status: 200,
-      json: { rates: { USD: 0.01, CNY: 0.07, IRR: 420 } },
+      json: { result: 'success', base_code: 'RUB', rates: { USD: 0.01, CNY: 0.07, IRR: 420 } },
     });
   });
   await page.route('**/api/cabinet/**', async (route) => {
@@ -268,7 +268,10 @@ test('cleans contact after client-side navigation before the next API request @d
     route.fulfill({ status: 200, json: { success: true, rates: { USD: 0.01 } } }),
   );
   await page.route('https://open.er-api.com/**', (route) =>
-    route.fulfill({ status: 200, json: { rates: { USD: 0.01 } } }),
+    route.fulfill({
+      status: 200,
+      json: { result: 'success', base_code: 'RUB', rates: { USD: 0.01, CNY: 0.07, IRR: 420 } },
+    }),
   );
   await page.route('**/api/cabinet/**', async (route) => {
     const request = route.request();

@@ -1,4 +1,4 @@
-# Локальный API-мокап: 28 сценариев пользователя и полный режим
+# Локальный API-мокап: сценарии пользователя и полный режим
 
 Эта инструкция нужна для интерактивной browser-проверки Custom Cabinet без
 запущенного Upstream Bot. Мокап открывает отдельное окно Chromium, подменяет
@@ -6,7 +6,7 @@ Cabinet API безопасными локальными ответами и вы
 права `super_admin` с разрешением `*:*`.
 
 **Основной путь для просьбы «запусти мокап с разными пользователями» — готовый
-переключатель 28 состояний, описанный ниже.** Пункты1–14 проверены2026-10-20;
+переключатель сценариев, описанный ниже.** Пункты1–14 проверены2026-10-20;
 2026-10-21 добавлены и проверены пункты15–28 для скидок и предложений.
 Старый полный helper и его специальные проверки
 сохранены во второй части инструкции; искать или генерировать мокап заново
@@ -14,7 +14,37 @@ Cabinet API безопасными локальными ответами и вы
 
 <a id="scenario-quick-start"></a>
 
-## Быстрый запуск 28 сценариев
+## Быстрый запуск сценариев
+
+База — последний стабильный релиз Custom Cabinet по дате публикации плюс локальные доработки.
+Тег и SHA возьми из вывода `local-base.cjs audit` и сверь с GitHub Releases и origin.
+Список сценариев задаёт массив `scenarios` в `mock-model.mts`, включая импорт из `mock-promo.mts`.
+В панели Mock Mode видны тег и первые восемь знаков контрольной суммы исходников.
+Для мокапа используется `.local-mock/subscription-management-page/working-dist/`.
+Сборка статическая,
+поэтому изменения исходников требуют пересборки. Внешний браузер без helper
+не получит подмену API. Следующие команды выполняй из Custom Cabinet в Git Bash.
+
+1. Перед работой запусти `node .local-mock/subscription-management-page/local-base.cjs audit`.
+   Команда сверяет дату стабильной публикации, тег в origin, локальный SHA и историю HEAD.
+   При сетевом сбое запуск окна допускает только ранее проверенные тег и SHA.
+   Дата проверки видна в предупреждении в логе. Сборка требует онлайн-сверки.
+   При смене релиза сначала сохрани все локальные файлы и правки. Перенеси их на новый
+   тег, сверь параметры сборки с Release Bundle и обнови tag, sha и env в local-base.cjs.
+   Значение `VITE_UPSTREAM_BOT_SHA` должно совпадать с `bot.sha` в `release.json` выбранного Release Bundle.
+2. При изменении исходников собери мокап через `node .local-mock/subscription-management-page/local-base.cjs build`.
+   Останови перед этим только подтверждённый старый процесс своего мокапа.
+   После сборки запусти сервер и отдельное окно по инструкции ниже.
+3. Для прототипа «Настроить на другом устройстве» сохрани прежнюю копию, обнови
+   исходники и конфигурацию в `.local-mock/other-device-prototype/` из рабочей версии.
+   Сохрани OtherDevice.prototype.tsx и локальные помощники. Из каталога прототипа
+   выполни `node patch.cjs` для переноса изменений на актуальный InstallationGuide.tsx.
+   Из Custom Cabinet выполни `node .local-mock/subscription-management-page/local-base.cjs build-prototype`.
+4. Для сравнения двух сборок выполни `node .local-mock/subscription-management-page/local-base.cjs check`.
+   Проверка сверяет исходники, два исключения прототипа, конфигурацию и содержимое сборок.
+   Открывай прототип командой `node .local-mock/other-device-prototype/pinned-launch.mts` на порту 5276.
+   В обоих окнах должны совпасть X-Mock-Release и X-Mock-Source. X-Mock-Build отличается.
+   Помощники и их build-local.json хранятся на этом компьютере в игнорируемом .local-mock/.
 
 ### 1. Рабочая директория и готовые помощники
 
@@ -25,36 +55,44 @@ PowerShell для проектных операций или переключе�
 
 | Что | Готовое расположение |
 | --- | --- |
-| Запуск frontend / окна | `.scratch/subscription-management-page/launch-mock.cjs` |
-| Entry сценарного мокапа | `.scratch/subscription-management-page/user-preview.mts` |
-| Сценарии и ответы API | `.scratch/subscription-management-page/mock-user-states.mts` |
-| Модель демонстрационных данных | `.scratch/subscription-management-page/mock-model.mts` |
-| Скидки/предложения и их локальное состояние | `.scratch/subscription-management-page/mock-promo.mts` |
-| Browser-проверки скидочных действий | `.scratch/subscription-management-page/mock-promo-check.mts` |
-| Панель переключения | `.scratch/subscription-management-page/mock-toolbar.mts` |
-| Существующий полный helper, используемый entry | `.scratch/user-states-preview.generated.mts` |
-| Подробности и результат проверки | `.scratch/subscription-management-page/MOCK_PREVIEW.md`, `mock-scenarios-check.log` |
+| Запуск frontend / окна | `.local-mock/subscription-management-page/launch-mock.cjs` |
+| Проверка релиза и Vite Preview | `.local-mock/subscription-management-page/mock-release.cjs` |
+| Посуточный тариф и проверки покупки | `.local-mock/subscription-management-page/mock-daily.mts`, `mock-release-check.mts` |
+| Entry сценарного мокапа | `.local-mock/subscription-management-page/user-preview.mts` |
+| Сценарии и ответы API | `.local-mock/subscription-management-page/mock-user-states.mts` |
+| Модель демонстрационных данных | `.local-mock/subscription-management-page/mock-model.mts` |
+| Скидки/предложения и их локальное состояние | `.local-mock/subscription-management-page/mock-promo.mts` |
+| Browser-проверки скидочных действий | `.local-mock/subscription-management-page/mock-promo-check.mts` |
+| Панель переключения | `.local-mock/subscription-management-page/mock-toolbar.mts` |
+| Существующий полный helper, используемый entry | `.local-mock/user-states-preview.generated.mts` |
+| Подробности и результат проверки | `.local-mock/subscription-management-page/MOCK_PREVIEW.md`, пути к логам в `mock-*-process.json` |
 
-Entry переиспользует существующий полный helper и fixtures; меняется только
-локальный модуль пользовательских сценариев. Каталог `.scratch/` игнорируется
+Entry переиспользует существующий полный helper и тестовые данные. Каталог `.local-mock/` игнорируется
 Git и не входит в Release Bundle. Если конкретный файл отсутствует, зафиксируй
-его путь; не восстанавливай ответы API по догадкам и не переписывай старые helpers.
+его путь и восстанови файл из проверенной резервной копии.
 
-Используй уже подготовленный **Node24.15.0**:
+Не удаляй `.local-mock/` и `../.tools/cabinet-mock/` при чистке. Перед переносом
+сохрани оба каталога целиком. Файл `user-states-preview.generated.mts` нужен
+при каждом запуске. Обе сборки сохраняй вместе с их `build-local.json`.
+Старые материалы в `.scratch/` не нужны для запуска мокапа или прототипа.
+
+Используй **Node 24.15.0** из постоянного каталога `.tools/cabinet-mock/` в корне рабочей области.
+Перед запуском команд Node из `custom-cabinet/` выполни в Git Bash `export PATH="$PWD/../.tools/cabinet-mock/node/bin:$PATH"`.
+Путь к исполняемому файлу:
 
 ```text
-C:\Users\DMITRY\AppData\Local\Temp\opencode\node-v24.15.0-win-x64\node.exe
+M:/CURSOR2/PC WEB/.tools/cabinet-mock/node/bin/node.exe
 ```
 
 Системный Node24.11.1 ниже минимального engine проекта и не подходит для этого
 быстрого пути. В командах ниже portable Node выбирается через PATH только для
-дочернего Git Bash. Если OS temp очищен, нужен другой установленный совместимый
+дочернего Git Bash. Если этот Node недоступен, нужен другой установленный совместимый
 Node; повторная установка frontend dependencies ради `tsx` не требуется.
 
 Готовый launcher использует проверенный Chromium153:
 
 ```text
-M:\CURSOR2\PC WEB\.scratch\cabinet-release-preparation-20261015\browser-153\chrome-win64\chrome.exe
+M:\CURSOR2\PC WEB\.tools\cabinet-mock\chromium\chrome.exe
 ```
 
 Сначала проверь наличие entry, launcher, базового helper, portable Node и
@@ -64,30 +102,30 @@ M:\CURSOR2\PC WEB\.scratch\cabinet-release-preparation-20261015\browser-153\chro
 ### 2. Переиспользуй работающий frontend либо запусти его
 
 Адрес **`http://127.0.0.1:5173/`**, порт фиксирован в базовом helper.
-Прочитай `.scratch/subscription-management-page/mock-vite-process.json`: там
+Прочитай `.local-mock/subscription-management-page/mock-vite-process.json`: там
 последний PID, путь актуального лога и выбранный Node. Если этот frontend уже
-работает и отдаёт HTTP200, второй экземпляр Vite не запускай.
+проходит проверку версии ниже, второй экземпляр Vite не запускай.
 
-Команда проверки HTTP:
+Проверка версии запущенного кабинета, исходников, сборки и index.html:
 
 ```bash
-"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/c/Users/DMITRY/AppData/Local/Temp/opencode/node-v24.15.0-win-x64:$PATH" && node -e "fetch(\"http://127.0.0.1:5173/\").then(r=>{console.log(\"HTTP \"+r.status);if(!r.ok)process.exitCode=1;})"'
+"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/m/CURSOR2/PC WEB/.tools/cabinet-mock/node/bin:$PATH" && node .local-mock/subscription-management-page/mock-release.cjs check'
 ```
 
 Если frontend не работает, запусти его:
 
 ```bash
-"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/c/Users/DMITRY/AppData/Local/Temp/opencode/node-v24.15.0-win-x64:$PATH" && node .scratch/subscription-management-page/launch-mock.cjs vite'
+"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/m/CURSOR2/PC WEB/.tools/cabinet-mock/node/bin:$PATH" && node .local-mock/subscription-management-page/launch-mock.cjs vite'
 ```
 
 Launcher оставляет процесс работать в фоне и печатает JSON с PID и путём лога.
-Это ещё не готовность Vite: дождись `VITE ... ready` в указанном логе и HTTP200
+Это ещё не готовность Vite: дождись тега из `audit` с отметкой `+ local` в логе и HTTP 200
 перед открытием browser-мокапа. Не меняй порт только у одного процесса.
 Если порт 5173 занят другим проектом, не останавливай его как «старый Vite».
 
 ### 3. Открой интерактивное окно
 
-Сначала проверь `.scratch/subscription-management-page/mock-window-process.json`
+Сначала проверь `.local-mock/subscription-management-page/mock-window-process.json`
 и указанный в нём лог. Если helper-окно этой сессии уже открыто, используй его.
 Не считай сохранённый PID доказательством работающего окна: процесс мог завершиться,
 а PID со временем получить другое назначение.
@@ -95,7 +133,7 @@ Launcher оставляет процесс работать в фоне и пе�
 Если окно не запущено:
 
 ```bash
-"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/c/Users/DMITRY/AppData/Local/Temp/opencode/node-v24.15.0-win-x64:$PATH" && node .scratch/subscription-management-page/launch-mock.cjs window'
+"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/m/CURSOR2/PC WEB/.tools/cabinet-mock/node/bin:$PATH" && node .local-mock/subscription-management-page/launch-mock.cjs window'
 ```
 
 Дождись в новом логе:
@@ -115,9 +153,12 @@ Launcher оставляет процесс работать в фоне и пе�
 
 ### 4. Переключение и тестовые действия
 
-Справа сверху — сворачиваемая панель **«Mock Mode · сценарии пользователя»**.
+Над содержимым страницы — свёрнутая панель **«Mock Mode · сценарии пользователя»**.
+Она занимает отдельную строку на desktop и mobile; раскрытие сдвигает содержимое
+вниз, не перекрывая его. При прокрутке панель уходит вместе со страницей.
 Начальное состояние — платная подписка, 97 дней, одно устройство. Выбор нового
-состояния обновляет данные и возвращает на главную; локальные намерения продления
+состояния обычно возвращает на главную. Сценарий выбора трафика открывает покупку.
+При переключении локальные намерения продления
 и устройств очищаются. Панель можно свернуть, чтобы она не перекрывала интерфейс.
 В демонстрационных подписках и вариантах покупки включены три сервера флагами:
 🇳🇱 Нидерланды, 🇩🇪 Германия, 🇫🇮 Финляндия. Группа пользователя — «Базовый юзер».
@@ -131,13 +172,26 @@ Windows file path. В этом стартовом сценарии панель 
 выбирает 30 дней и проверяет видимость пояснения после пополнения и кнопки
 «Пополнить баланс».
 Без `LOCAL_PREVIEW_SCENARIO` начальным остаётся прежний сценарий 5.
+
+**Посуточный тариф.** Для действующей подписки выбери пункт 25 (`LOCAL_PREVIEW_SCENARIO=42`).
+Для покупки с выбором количества устройств открой пункт 30 сразу на экране тарифов.
+
+```bash
+"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/m/CURSOR2/PC WEB/.tools/cabinet-mock/node/bin:$PATH" && MSYS2_ENV_CONV_EXCL=LOCAL_PREVIEW_PATH LOCAL_PREVIEW_SCENARIO=47 LOCAL_PREVIEW_PATH=/subscription/purchase node .local-mock/subscription-management-page/launch-mock.cjs window'
+```
+
+Нажми «Купить» и выбери от 1 до 5 устройств. В примере первое стоит 10 ₽/сутки,
+каждое дополнительное — 2 ₽/сутки (60 ₽ за 30 дней). «Оплатить» меняет только
+тестовый баланс. Пауза и возобновление доступны в управлении подпиской.
+Фоновые списания по таймеру и подключение платёжных систем не моделируются.
+
 **Для работы со скидками открывай сразу пункт15** (`LOCAL_PREVIEW_SCENARIO=32`):
 
 ```bash
-"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/c/Users/DMITRY/AppData/Local/Temp/opencode/node-v24.15.0-win-x64:$PATH" && LOCAL_PREVIEW_SCENARIO=32 node .scratch/subscription-management-page/launch-mock.cjs window'
+"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/m/CURSOR2/PC WEB/.tools/cabinet-mock/node/bin:$PATH" && LOCAL_PREVIEW_SCENARIO=32 node .local-mock/subscription-management-page/launch-mock.cjs window'
 ```
 
-Этот запуск подтверждает в логе28 опций и видимый зелёный баннер. Уже запущенный
+В логе появятся фактическое количество сценариев и подтверждение видимого зелёного баннера. Уже запущенный
 helper держит сценарии в памяти: после изменения mock-модулей старому окну одного
 reload недостаточно, нужно новое helper-окно. Обычный запуск без изменений всё
 так же переиспользует работающие процессы. Под выбором сценария есть краткая подсказка.
@@ -172,10 +226,13 @@ reload недостаточно, нужно новое helper-окно. Обыч
 | 26 | Скидка20%, трафик исчерпан → управление |
 | 27 | Истёкшее доступное предложение: карточка скрыта |
 | 28 | Неизвестный effect без процента: нейтральное предложение |
+| 29 | Активная подписка с безлимитным трафиком |
+| 30 | Покупка посуточного тарифа с выбором устройств |
+| 31 | Классическая покупка с выбором трафика при активном триале (`LOCAL_PREVIEW_SCENARIO=48`) |
 
 Скидочное состояние в этом helper теперь меняется после активации, claim и
-отключения; source-specific endpoints сохранены. В демонстрационном quote покупки/
-продления20% учтены один раз:30 дней99 ₽ →79.20 ₽ при одном устройстве. Это локальные
+отключения. При продлении на 30 дней для одного устройства скидка 20% снижает цену
+со 179 ₽ до 143,20 ₽. Скидка применяется один раз. Это локальные
 примеры, не утверждение о применимости account скидки к каждому реальному действию.
 Скидки устройств50%/100% остаются отдельными сценариями11/12.
 
@@ -190,21 +247,22 @@ mock payment, помечает его оплаченным и возвращае
 
 При просьбе только запустить готовый мокап достаточно:
 
-1. Frontend Custom Cabinet отвечает HTTP 200 на порту 5173.
+1. На порту 5173 команда `mock-release.cjs check` подтверждает тот же тег, что и `local-base.cjs audit`.
 2. Новый лог helper подтверждает открытие окна, оно остаётся запущенным.
 3. В окне видна панель Mock Mode и начальное состояние подписки.
 
-Не повторяй весь unit/build/e2e/Release gate и проверку всех 28 состояний только
+Не повторяй весь unit/build/e2e/Release gate и проверку всех сценариев только
 ради запуска. Они нужны при соответствующих изменениях или конкретном сбое.
-После изменения mock-сценариев можно выполнить готовую browser-проверку 28 состояний
+После изменения mock-сценариев можно выполнить готовую browser-проверку всех сценариев
 без интерфейса (Vite уже должен работать):
 
 ```bash
-"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/c/Users/DMITRY/AppData/Local/Temp/opencode/node-v24.15.0-win-x64:$PATH" && LOCAL_PREVIEW_FULL=1 LOCAL_PREVIEW_CHECK=1 USER_STATES_CHECK=1 LOCAL_PREVIEW_BROWSER="M:/CURSOR2/PC WEB/.scratch/cabinet-release-preparation-20261015/browser-153/chrome-win64/chrome.exe" node .scratch/subscription-management-page/user-preview.mts'
+"C:/Program Files/Git/bin/bash.exe" -lc 'export PATH="/m/CURSOR2/PC WEB/.tools/cabinet-mock/node/bin:$PATH" && LOCAL_PREVIEW_FULL=1 LOCAL_PREVIEW_CHECK=1 USER_STATES_CHECK=1 LOCAL_PREVIEW_BROWSER="M:/CURSOR2/PC WEB/.tools/cabinet-mock/chromium/chrome.exe" node .local-mock/subscription-management-page/user-preview.mts'
 ```
 
-Ожидается28 строк сценариев `[Mock Scenarios] PASS ...` и отдельный PASS серверов/
-группы, код завершения0. Для скидочных действий добавь `PROMO_STATES_CHECK=1`
+Ожидается по одной строке `[Mock Scenarios] PASS` с номером и названием каждого пункта из `scenarios`, проверки серверов,
+группы, посуточной покупки и повторной отправки продления. Код завершения 0.
+Для скидочных действий добавь `PROMO_STATES_CHECK=1`
 к той же команде: дополнительно проверяются TEST20, claim, оба пути отключения,
 выбранный ID, локальная цена, запрет автоматической покупки и реальное ожидание20s
 до истечения открытой скидки. Результат2026-10-21:
@@ -221,7 +279,7 @@ mock payment, помечает его оплаченным и возвращае
 
 ## Прежний полный helper и специальные проверки
 
-Следующие разделы сохраняют инструкцию для `.scratch/local-preview.mts`, включая
+Следующие разделы сохраняют инструкцию для `.local-mock/local-preview.mts`, включая
 аудит кнопок и полный набор mock-функций. Для обычного запуска пользовательских
 сценариев используй быстрый путь выше: он не требует `npx` или пакета `tsx`.
 
@@ -231,7 +289,7 @@ mock payment, помечает его оплаченным и возвращае
 административные экраны Custom Cabinet на `127.0.0.1`. Для обычного
 автоматического e2e-прогона по-прежнему используй `npm run test:e2e`.
 
-Локальный помощник находится в `.scratch/local-preview.mts`. Каталог `.scratch/`
+Локальный помощник находится в `.local-mock/local-preview.mts`. Каталог `.local-mock/`
 исключён из Git и относится только к текущему рабочему окружению. Перед запуском
 убедись, что файл существует. Если его нет, не восстанавливай мок-ответы по
 догадкам: используй `npm run test:e2e` или запроси актуальный локальный помощник.
@@ -256,7 +314,7 @@ mock payment, помечает его оплаченным и возвращае
 4. Проверь наличие локального помощника:
 
 ```powershell
-& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && test -f .scratch/local-preview.mts'
+& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && test -f .local-mock/local-preview.mts'
 ```
 
 Успешная проверка завершается с кодом `0` без текста в терминале.
@@ -265,10 +323,10 @@ mock payment, помечает его оплаченным и возвращае
 
 ### 1. Запусти frontend Custom Cabinet
 
-В первом терминале выполни:
+Если `mock-release.cjs check` проходит, используй запущенный сервер. Иначе на свободном порту в первом терминале выполни:
 
 ```powershell
-& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && npm run dev -- --host 127.0.0.1 --port 5173 --strictPort'
+& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && export PATH="$PWD/../.tools/cabinet-mock/node/bin:$PATH" && node .local-mock/subscription-management-page/local-base.cjs audit && node .local-mock/subscription-management-page/mock-release.cjs'
 ```
 
 Не закрывай этот терминал: в нём работает Vite. Дождись сообщения с адресом
@@ -279,7 +337,7 @@ mock payment, помечает его оплаченным и возвращае
 Во втором терминале выполни:
 
 ```powershell
-& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && LOCAL_PREVIEW_FULL=1 npx --no-install tsx .scratch/local-preview.mts'
+& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && export PATH="$PWD/../.tools/cabinet-mock/node/bin:$PATH" LOCAL_PREVIEW_BROWSER="$PWD/../.tools/cabinet-mock/chromium/chrome.exe" && LOCAL_PREVIEW_FULL=1 node .local-mock/local-preview.mts'
 ```
 
 Команда откроет отдельное окно Chromium. API-подмена действует только в этом
@@ -302,7 +360,7 @@ Chromium или остановка команды завершает мок-се
 Сначала оставь Vite запущенным в первом терминале. Затем выполни:
 
 ```powershell
-& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && LOCAL_PREVIEW_FULL=1 LOCAL_PREVIEW_CHECK=1 npx --no-install tsx .scratch/local-preview.mts'
+& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && export PATH="$PWD/../.tools/cabinet-mock/node/bin:$PATH" LOCAL_PREVIEW_BROWSER="$PWD/../.tools/cabinet-mock/chromium/chrome.exe" && LOCAL_PREVIEW_FULL=1 LOCAL_PREVIEW_CHECK=1 node .local-mock/local-preview.mts'
 ```
 
 Проверка запускает Chromium без интерфейса, проходит по ключевым маршрутам,
@@ -316,7 +374,7 @@ Release-gate после изменений исходного кода.
 Для вывода вычисленных цветов кнопок тёмной и светлой тем используй:
 
 ```powershell
-& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && LOCAL_PREVIEW_FULL=1 LOCAL_PREVIEW_AUDIT=1 npx --no-install tsx .scratch/local-preview.mts'
+& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd "/m/CURSOR2/PC WEB/custom-cabinet" && export PATH="$PWD/../.tools/cabinet-mock/node/bin:$PATH" LOCAL_PREVIEW_BROWSER="$PWD/../.tools/cabinet-mock/chromium/chrome.exe" && LOCAL_PREVIEW_FULL=1 LOCAL_PREVIEW_AUDIT=1 node .local-mock/local-preview.mts'
 ```
 
 Команда печатает JSON по проверяемым маршрутам. Это диагностический вывод, а не
@@ -325,7 +383,7 @@ Release-gate после изменений исходного кода.
 ## Остановка
 
 1. Закрой отдельное окно Chromium или нажми `Ctrl+C` во втором терминале.
-2. Нажми `Ctrl+C` в первом терминале, чтобы остановить Vite.
+2. Если запускал отдельный Vite в первом терминале, останови его через `Ctrl+C`.
 
 Остановка этих локальных процессов не меняет исходный код и данные Upstream Bot.
 
@@ -338,8 +396,8 @@ Vite не запущен или уже завершился. Повтори пе
 
 ### Порт `5173` уже занят
 
-Останови предыдущий локальный Vite и повтори запуск. Не меняй порт только в одной
-команде: `.scratch/local-preview.mts` открывает фиксированный адрес
+Проверь владельца порта. Переиспользуй совпадающую сборку. Не меняй порт только в одной
+команде: `.local-mock/local-preview.mts` открывает фиксированный адрес
 `http://127.0.0.1:5173/`.
 
 ### В профиле нет «Админки»
@@ -352,17 +410,16 @@ Vite не запущен или уже завершился. Повтори пе
 Используется обычная вкладка браузера, а не Chromium, созданный локальным
 помощником. Перезапусти второй шаг и работай в открывшемся отдельном окне.
 
-### `npx --no-install` не находит `tsx`
+### Не удаётся открыть Chromium
 
-Не разрешай `npx` скачивать пакет автоматически. Убедись, что зависимости
-восстановлены через `npm ci` из текущего `package-lock.json`, после чего повтори
-команду.
+Проверь Node.js и Chromium в `../.tools/cabinet-mock/` и переменную
+`LOCAL_PREVIEW_BROWSER` в команде запуска. Пакет `tsx` не требуется.
 
 ## Ограничения безопасности
 
 - Не заменяй тестовые ответы настоящими production-токенами или платёжными URL.
 - Не используй мокап как доказательство совместимости с реальным Upstream Bot.
-- Не добавляй `.scratch/`, скриншоты или локальные browser-данные в публичный
+- Не добавляй `.local-mock/`, `.scratch/`, скриншоты или локальные browser-данные в публичный
   commit или Release Bundle.
 - Для staging/production-проверки следуй `LIVE_CHECK.md` и применимому Release
   процессу.

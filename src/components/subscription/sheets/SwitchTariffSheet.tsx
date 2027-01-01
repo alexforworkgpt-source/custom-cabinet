@@ -1,10 +1,12 @@
+import { SwitchTariffComparison, type CurrentLimits } from './SwitchTariffComparison';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { subscriptionApi } from '../../../api/subscription';
-import { getErrorMessage } from '../../../utils/subscriptionHelpers';
+import { getApiErrorCode } from '@/utils/api-error';
+import { getLocalizedApiErrorMessage } from '@/utils/api-error-display';
 import { useCurrency } from '../../../hooks/useCurrency';
 import { usePromoDiscount } from '../../../hooks/usePromoDiscount';
 import { getDailyPriceQuote } from '../../../utils/pricing';
@@ -53,6 +55,7 @@ function shouldUsePurchaseFlow(error: unknown): boolean {
 }
 
 export interface SwitchTariffSheetProps {
+  current?: CurrentLimits;
   open: boolean;
   tariffId: number | null;
   subscriptionId: number | undefined;
@@ -61,7 +64,13 @@ export interface SwitchTariffSheetProps {
   onExpiredFallback: (tariff: Tariff) => void;
 }
 
-export function SwitchTariffSheet({
+export function SwitchTariffSheet(props: SwitchTariffSheetProps) {
+  if (!props.open || !props.tariffId) return null;
+  return <SwitchTerms key={JSON.stringify([props.subscriptionId, props.tariffId])} {...props} />;
+}
+
+function SwitchTerms({
+  current,
   open,
   tariffId,
   subscriptionId,
@@ -81,37 +90,75 @@ export function SwitchTariffSheet({
       ? t('subscription.free', 'Бесплатно')
       : `${formatAmount(kopeks / 100)} ${currencySymbol}`;
 
-  const { data: switchPreview, isLoading: switchPreviewLoading } = useQuery({
+  const {
+    data: switchPreview,
+    isFetching: switchPreviewLoading,
+    refetch,
+    isError: previewFailed,
+    error: previewError,
+  } = useQuery({
     queryKey: ['tariff-switch-preview', tariffId, subscriptionId],
-    queryFn: () => {
+    queryFn: async () => {
       if (!tariffId) throw new Error('Tariff ID is required');
-      return subscriptionApi.previewTariffSwitch(tariffId, subscriptionId);
+      const quote = await subscriptionApi.previewTariffSwitch(tariffId, subscriptionId);
+      if (quote.new_tariff_id !== tariffId) throw new Error('Tariff mismatch');
+      return quote;
     },
-    enabled: !!tariffId,
+    enabled: open && !!tariffId,
+    retry: false,
+    refetchOnMount: 'always',
   });
 
+  const mutationKey = ['tariff-switch', subscriptionId];
+  const pending = useIsMutating({ mutationKey }) > 0;
   const switchMutation = useMutation({
-    mutationFn: (id: number) => subscriptionApi.switchTariff(id, subscriptionId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['subscription', subscriptionId] });
-      queryClient.invalidateQueries({ queryKey: ['purchase-options', subscriptionId] });
-      onClose();
-      navigate('/subscriptions', { replace: true });
+    mutationKey,
+    mutationFn: (id: number) => {
+      if (!switchPreview || previewFailed || switchPreviewLoading)
+        throw new Error('Missing switch preview');
+      return subscriptionApi.switchTariff(id, subscriptionId, {
+        upgradeCostKopeks: switchPreview.upgrade_cost_kopeks,
+        deviceLimit: switchPreview.new_device_limit,
+      });
     },
-    onError: (error: unknown) => {
-      // Backend signal: this subscription can't be switched (it lapsed, or it's
-      // a trial). Hand the selected tariff back to the parent so it opens the
-      // regular purchase form instead.
-      if (shouldUsePurchaseFlow(error)) {
-        const targetTariff = tariffs.find((tariff) => tariff.id === tariffId);
-        if (targetTariff) {
-          onClose();
-          onExpiredFallback(targetTariff);
-          queryClient.invalidateQueries({ queryKey: ['purchase-options', subscriptionId] });
-        }
+    onSuccess: () => {
+      for (const key of ['subscription', 'subscriptions-list', 'device-price']) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
       }
+      for (const key of ['devices', 'renewal-options', 'device-reduction-info']) {
+        void queryClient.invalidateQueries({ queryKey: [key, subscriptionId] });
+      }
+      queryClient.invalidateQueries({ queryKey: ['purchase-options', subscriptionId] });
     },
   });
+  // These callbacks belong to the currently visible selection only.
+  const confirm = () => {
+    if (!tariffId || pending || !switchPreview?.can_switch || previewFailed || switchPreviewLoading)
+      return;
+    switchMutation.mutate(tariffId, {
+      onSuccess: () => {
+        onClose();
+        navigate('/subscriptions', { replace: true });
+      },
+      onError: async (error: unknown) => {
+        if (getApiErrorCode(error) === 'switch_terms_changed') {
+          await refetch();
+          return;
+        }
+        // Backend signal: this subscription can't be switched (it lapsed, or it's
+        // a trial). Hand the selected tariff back to the parent so it opens the
+        // regular purchase form instead.
+        if (shouldUsePurchaseFlow(error)) {
+          const targetTariff = tariffs.find((tariff) => tariff.id === tariffId);
+          if (targetTariff) {
+            onClose();
+            onExpiredFallback(targetTariff);
+            queryClient.invalidateQueries({ queryKey: ['purchase-options', subscriptionId] });
+          }
+        }
+      },
+    });
+  };
 
   // Smoothly scroll the panel into view when opened.
   useEffect(() => {
@@ -138,10 +185,23 @@ export function SwitchTariffSheet({
         </button>
       </div>
 
+      {getApiErrorCode(switchMutation.error) === 'switch_terms_changed' && (
+        <p role="alert" className="text-sm text-warning-400">
+          {getLocalizedApiErrorMessage(switchMutation.error, t('apiErrors.switchTermsChanged'), t)}
+        </p>
+      )}
       {switchPreviewLoading ? (
         <SkeletonGroup className="space-y-3">
           <Skeleton variant="card" count={3} className="h-16" />
         </SkeletonGroup>
+      ) : previewFailed ? (
+        <p role="alert" className="text-sm text-error-400">
+          {getLocalizedApiErrorMessage(
+            previewError,
+            t('subscription.switchTariff.previewError'),
+            t,
+          )}
+        </p>
       ) : (
         switchPreview &&
         (() => {
@@ -154,18 +214,13 @@ export function SwitchTariffSheet({
           return (
             <>
               <div className="space-y-2 text-sm">
-                <div className="flex justify-between gap-2 text-dark-300">
-                  <span className="shrink-0">{t('subscription.switchTariff.currentTariff')}</span>
-                  <span className="min-w-0 truncate font-medium text-dark-100">
-                    {switchPreview.current_tariff_name || '-'}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2 text-dark-300">
-                  <span className="shrink-0">{t('subscription.switchTariff.newTariff')}</span>
-                  <span className="min-w-0 truncate font-medium text-accent-400">
-                    {switchPreview.new_tariff_name}
-                  </span>
-                </div>
+                <SwitchTariffComparison
+                  formatPrice={formatPrice}
+                  current={current?.id === subscriptionId ? current : undefined}
+                  target={targetTariff}
+                  quote={switchPreview}
+                  daily={isDailyTariff}
+                />
                 <div className="flex justify-between text-dark-300">
                   <span>{t('subscription.switchTariff.remainingDays')}</span>
                   <span>{switchPreview.remaining_days}</span>
@@ -207,9 +262,9 @@ export function SwitchTariffSheet({
                   <span
                     className={`text-lg font-bold ${switchPreview.upgrade_cost_kopeks === 0 ? 'text-success-400' : 'text-accent-400'}`}
                   >
-                    {switchPreview.upgrade_cost_kopeks > 0
-                      ? switchPreview.upgrade_cost_label
-                      : t('subscription.switchTariff.free')}
+                    {switchPreview.upgrade_cost_kopeks === 0
+                      ? `0 ${currencySymbol}`
+                      : switchPreview.upgrade_cost_label}
                   </span>
                 </div>
               </div>
@@ -222,11 +277,15 @@ export function SwitchTariffSheet({
               )}
 
               <button
-                onClick={() => switchMutation.mutate(tariffId)}
-                disabled={switchMutation.isPending || !switchPreview.can_switch}
+                onClick={confirm}
+                disabled={
+                  pending ||
+                  !switchPreview.can_switch ||
+                  getApiErrorCode(switchMutation.error) === 'paid_to_free_switch_blocked'
+                }
                 className="btn-primary w-full py-2.5"
               >
-                {switchMutation.isPending ? (
+                {pending ? (
                   <span className="flex items-center justify-center gap-2">
                     <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
                   </span>
@@ -240,12 +299,15 @@ export function SwitchTariffSheet({
                   // Suppress the toast when the purchase-flow fallback already
                   // triggered (expired / trial): the parent is now showing the
                   // regular purchase form, so the raw axios message would mislead.
-                  if (shouldUsePurchaseFlow(switchMutation.error)) {
+                  if (
+                    getApiErrorCode(switchMutation.error) === 'switch_terms_changed' ||
+                    shouldUsePurchaseFlow(switchMutation.error)
+                  ) {
                     return null;
                   }
                   return (
                     <div className="mt-3 text-center text-sm text-error-400">
-                      {getErrorMessage(switchMutation.error)}
+                      {getLocalizedApiErrorMessage(switchMutation.error, t('common.error'), t)}
                     </div>
                   );
                 })()}

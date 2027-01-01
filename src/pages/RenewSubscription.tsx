@@ -1,3 +1,4 @@
+import { subscriptionCopyId, subscriptionLabel } from '@/utils/subscriptionLabel';
 import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,12 @@ import { subscriptionApi } from '../api/subscription';
 import { hasRenewalOperationContract, hasTargetBotContract } from '../config/upstreamBotContract';
 import { useCurrency } from '../hooks/useCurrency';
 import { DailyPausePanel } from '../components/subscription/manage/DailyPausePanel';
-import { canOpenTariffSwitch, needsTariff, tariffSelectionPath } from '../utils/legacySubscription';
+import {
+  canOpenTariffSwitch,
+  needsTariff,
+  planTitle,
+  tariffSelectionPath,
+} from '../utils/legacySubscription';
 import { getInsufficientBalanceError, getSavedCartTopUpPath } from '../utils/subscriptionHelpers';
 import { isUncertainPurchaseOutcome } from '../utils/api-error';
 import { isValidRenewalSnapshot, type RenewalSnapshot } from '../utils/renewalOperation';
@@ -57,6 +63,14 @@ export default function RenewSubscription() {
     refetchOnMount: 'always',
   });
   const subscription = subscriptionQuery.data?.subscription ?? null;
+  const { data: account } = useQuery({
+    queryKey: ['subscriptions-list'],
+    queryFn: subscriptionApi.getSubscriptions,
+    enabled: !!subscription && subscription.id === subId && subscription.tariff_id != null,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const copyId = subscriptionCopyId(subId, account?.subscriptions);
   const dailyResume = targetContract && Boolean(subscription?.is_daily && !subscription.is_trial);
   const optionsQuery = useQuery({
     queryKey: ['renewal-options', subId],
@@ -228,6 +242,11 @@ export default function RenewSubscription() {
           <h1 className="text-xl font-bold leading-8 text-dark-100 min-[360px]:text-2xl sm:text-3xl">
             {t('subscription.extend')}
           </h1>
+          {copyId && subscription?.id === copyId && (
+            <p className="break-words text-sm text-dark-300">
+              {subscriptionLabel(planTitle(subscription, t), copyId)}
+            </p>
+          )}
         </div>
       </div>
       <SubscriptionLoadingHeight

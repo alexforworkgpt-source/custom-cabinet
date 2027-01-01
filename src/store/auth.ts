@@ -1,9 +1,10 @@
+import { CanceledError, isCancel } from 'axios';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import type { CampaignBonusInfo, RegisterResponse, User } from '../types';
+import type { AuthResponse, CampaignBonusInfo, RegisterResponse, User } from '../types';
 import { isBackendUnavailableError } from '../api/health';
 import { authApi } from '../api/auth';
-import { apiClient } from '../api/client';
+import { apiClient, wasSessionRetried } from '../api/client';
 import {
   captureCampaignFromUrl,
   consumeCampaignSlug,
@@ -44,11 +45,12 @@ interface AuthState {
   isAdmin: boolean;
   pendingCampaignBonus: CampaignBonusInfo | null;
 
+  acceptPurchaseSession: (response: AuthResponse) => void;
   setTokens: (accessToken: string, refreshToken: string) => void;
   setUser: (user: User) => void;
   setIsAdmin: (isAdmin: boolean) => void;
   clearCampaignBonus: () => void;
-  logout: () => void;
+  logout: (options?: { skipServer?: boolean }) => void;
   initialize: () => Promise<void>;
   refreshUser: () => Promise<void>;
   checkAdminStatus: () => Promise<void>;
@@ -110,6 +112,22 @@ export const useAuthStore = create<AuthState>()(
         });
       },
 
+      acceptPurchaseSession: ({ access_token, refresh_token, user }) => {
+        clearRenewalSelections();
+        clearDeviceIntents();
+        tokenStorage.setTokens(access_token, refresh_token);
+        usePermissionStore.getState().reset();
+        set({
+          accessToken: access_token,
+          refreshToken: refresh_token,
+          user,
+          isAuthenticated: true,
+          isLoading: false,
+          isAdmin: false,
+          pendingCampaignBonus: null,
+        });
+      },
+
       setUser: (user) => {
         set({ user });
       },
@@ -118,11 +136,11 @@ export const useAuthStore = create<AuthState>()(
         set({ isAdmin });
       },
 
-      logout: () => {
+      logout: (options) => {
         clearRenewalSelections();
         clearDeviceIntents();
         const refreshToken = tokenStorage.getRefreshToken();
-        if (refreshToken) {
+        if (refreshToken && !options?.skipServer) {
           authApi.logout(refreshToken).catch(() => {});
         }
         tokenStorage.clearTokens();
@@ -133,10 +151,12 @@ export const useAuthStore = create<AuthState>()(
           user: null,
           isAuthenticated: false,
           isAdmin: false,
+          pendingCampaignBonus: null,
         });
       },
 
       checkAdminStatus: async () => {
+        const signal = tokenStorage.sessionSignal;
         try {
           const token = tokenStorage.getAccessToken();
           if (!token || !isTokenValid(token)) {
@@ -145,6 +165,7 @@ export const useAuthStore = create<AuthState>()(
             return;
           }
           const response = await apiClient.get<{ is_admin: boolean }>('/cabinet/auth/me/is-admin');
+          if (signal.aborted) return;
           set({ isAdmin: response.data.is_admin });
           if (response.data.is_admin) {
             await usePermissionStore.getState().fetchPermissions();
@@ -152,15 +173,17 @@ export const useAuthStore = create<AuthState>()(
             usePermissionStore.getState().reset();
           }
         } catch {
+          if (signal.aborted) return;
           set({ isAdmin: false });
           usePermissionStore.getState().reset();
         }
       },
 
       refreshUser: async () => {
+        const signal = tokenStorage.sessionSignal;
         try {
           const user = await authApi.getMe();
-          set({ user });
+          if (!signal.aborted) set({ user });
         } catch {}
       },
 
@@ -173,22 +196,16 @@ export const useAuthStore = create<AuthState>()(
           return initState.promise;
         }
 
-        // Three identical state shapes appeared inline 6 times — extract them
-        // here (closure-scoped to keep auth state internal). Behaviour is
-        // byte-for-byte identical to the previous inline blocks; the only
-        // change is that mistypes can't drift between branches.
-        // accessToken is typed `string | null` to match the previous inline
-        // set() shape and AuthState's field; in practice it's only called
-        // along the post-isTokenValid / post-refresh branches where the
-        // value is guaranteed non-null at runtime.
-        const applySession = (
-          accessToken: string | null,
-          refreshTokenValue: string,
-          user: User,
-        ): void => {
+        const signal = tokenStorage.sessionSignal;
+        const applySession = async (accessToken: string | null, refreshTokenValue: string) => {
+          const user = await authApi.getMe();
+          if (signal.aborted) return;
+          await get().checkAdminStatus();
+          if (signal.aborted) return;
+          // Either HTTP call can rotate the pair while the session is loading.
           set({
-            accessToken,
-            refreshToken: refreshTokenValue,
+            accessToken: tokenStorage.getAccessToken() ?? accessToken,
+            refreshToken: tokenStorage.getRefreshToken() ?? refreshTokenValue,
             user,
             isAuthenticated: true,
             isLoading: false,
@@ -226,63 +243,54 @@ export const useAuthStore = create<AuthState>()(
               // localStorage may have been wiped by the Telegram WebView; try to
               // recover the refresh token from Telegram CloudStorage before giving up.
               refreshToken = await restoreRefreshTokenFromCloud();
+              if (signal.aborted) return;
               if (!refreshToken) {
                 set({ isLoading: false, isAuthenticated: false });
                 return;
               }
             }
 
-            if (!isTokenValid(accessToken)) {
-              const newToken = await tokenRefreshManager.refreshAccessToken();
-              if (newToken) {
-                const user = await authApi.getMe();
-                await get().checkAdminStatus();
-                applySession(newToken, refreshToken, user);
-              } else if (tokenRefreshManager.lastFailureWasTransport) {
-                // Backend unreachable, not a rejected token — keep the session
-                // (don't wipe tokens) so the ServiceUnavailableScreen can resume
-                // once the backend returns. Just stop the bootstrap loader.
-                keepSessionForRetry();
-              } else {
-                clearSession();
+            if (isTokenValid(accessToken)) {
+              try {
+                await applySession(accessToken, refreshToken);
+                return;
+              } catch (error) {
+                if (signal.aborted) return;
+                if (isCancel(error) || isBackendUnavailableError(error)) throw error;
+                // The HTTP client may already have refreshed and retried this profile.
+                if (wasSessionRetried(error)) {
+                  clearSession();
+                  return;
+                }
               }
+            }
+
+            const newToken = await tokenRefreshManager.refreshAccessToken();
+            if (signal.aborted) return;
+            if (!newToken) {
+              if (tokenRefreshManager.lastFailureWasRejection) clearSession();
+              else keepSessionForRetry();
               return;
             }
 
             try {
-              const user = await authApi.getMe();
-              await get().checkAdminStatus();
-              applySession(accessToken, refreshToken, user);
+              await applySession(newToken, refreshToken);
             } catch (error) {
-              if (isBackendUnavailableError(error)) throw error;
-              const newToken = await tokenRefreshManager.refreshAccessToken();
-              if (newToken) {
-                try {
-                  const user = await authApi.getMe();
-                  await get().checkAdminStatus();
-                  applySession(newToken, refreshToken, user);
-                } catch (error) {
-                  if (isBackendUnavailableError(error)) throw error;
-                  clearSession();
-                }
-              } else if (tokenRefreshManager.lastFailureWasTransport) {
-                // Backend unreachable, not a rejected token — keep the session
-                // (don't wipe tokens) so the ServiceUnavailableScreen can resume
-                // once the backend returns. Just stop the bootstrap loader.
-                keepSessionForRetry();
-              } else {
-                clearSession();
-              }
+              if (signal.aborted) return;
+              if (isCancel(error) || isBackendUnavailableError(error)) throw error;
+              clearSession();
             }
           } catch (error) {
+            if (signal.aborted) return;
             // A profile request may fail after a successful refresh as well.
             // Keep credentials and allow recovery to rerun the incomplete boot.
-            if (isBackendUnavailableError(error)) {
+            if (isCancel(error) || isBackendUnavailableError(error)) {
               keepSessionForRetry();
             } else {
               throw error;
             }
           } finally {
+            if (signal.aborted && get().isLoading) set({ isLoading: false });
             initState.isInitializing = false;
             initState.isInitialized = !retryableFailure;
             initState.promise = null;
@@ -401,7 +409,9 @@ export const useAuthStore = create<AuthState>()(
       },
 
       loginWithDeepLink: async (token, campaignSlug, signal) => {
+        const session = tokenStorage.sessionSignal;
         const response = await authApi.pollDeepLinkToken(token, campaignSlug, signal);
+        if (signal?.aborted || session.aborted) throw new CanceledError('Sign-in attempt ended');
         if (!response.access_token || !response.refresh_token) {
           throw new Error('Invalid auth response: missing tokens');
         }
@@ -462,6 +472,14 @@ export const useAuthStore = create<AuthState>()(
     },
   ),
 );
+
+export function applyReissuedSession(
+  session: { access_token?: string | null; refresh_token?: string | null } | null | undefined,
+): boolean {
+  if (!session?.access_token || !session.refresh_token) return false;
+  useAuthStore.getState().setTokens(session.access_token, session.refresh_token);
+  return true;
+}
 
 captureCampaignFromUrl();
 captureReferralFromUrl();

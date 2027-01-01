@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { getYooKassaPaymentId } from '@/utils/paymentStatus';
+import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,21 +9,30 @@ import { QRCodeSVG } from 'qrcode.react';
 
 import { useAuthStore } from '../store/auth';
 import { hasTargetBotContract } from '../config/upstreamBotContract';
-import { balanceApi } from '../api/balance';
+import { balanceApi, CheckoutStorageError } from '../api/balance';
 import { useCurrency } from '../hooks/useCurrency';
 import { checkRateLimit, getRateLimitResetTime, RATE_LIMIT_KEYS } from '../utils/rateLimit';
 import { useCloseOnSuccessNotification } from '../store/successNotification';
 import { useHaptic, usePlatform } from '@/platform';
 import { fadeIn, staggerContainer, staggerItem } from '@/components/motion/transitions';
-import type { PaymentMethod, PaymentMethodOption, SubscriptionsListResponse } from '../types';
+import type { SubscriptionsListResponse } from '../types';
 import BentoCard from '../components/ui/BentoCard';
-import { saveTopUpPendingInfo } from '../utils/topUpStorage';
+import {
+  loadTopUpPendingInfo,
+  clearTopUpPendingInfo,
+  saveTopUpPendingInfo,
+  type TopUpPendingInfo,
+} from '../utils/topUpStorage';
 import { getReadyTopUpClosePath, getTopUpReturnPath } from '../utils/topUpReturnPath';
 import { openPaymentUrl } from '../utils/openPaymentUrl';
 import { getLocalizedApiErrorMessage } from '../utils/api-error-display';
 import { copyToClipboard } from '@/utils/clipboard';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { useTransientOverlayBackHandler } from '@/providers/TransientOverlayBackProvider';
+import { YooKassaNotice } from './YooKassaResult';
+import { useSavedTopUp } from '@/hooks/useSavedTopUp';
+import { TopUpOptions, getPreferredOptionId } from '@/components/TopUpOptions';
+import { savedMethodChannel } from '@/utils/savedMethodChannel';
 import { useCreatedTopUpStatus } from '@/hooks/useCreatedTopUpStatus';
 import {
   CardIcon,
@@ -34,49 +45,22 @@ import {
   StarIcon,
 } from '@/components/icons';
 
+function isCurrentTopUp(started: TopUpPendingInfo) {
+  const current = loadTopUpPendingInfo();
+  return (
+    useAuthStore.getState().user?.id === started.owner_id &&
+    current?.created_at === started.created_at &&
+    current.owner_id === started.owner_id &&
+    current.method_id === started.method_id &&
+    current.payment_id === ''
+  );
+}
+
 const getMethodIcon = (methodId: string) => {
   const id = methodId.toLowerCase();
   if (id.includes('stars')) return <StarIcon />;
   if (id.includes('crypto') || id.includes('ton') || id.includes('usdt')) return <CryptoIcon />;
   return <CardIcon />;
-};
-
-const getPreferredOptionId = (options?: PaymentMethod['options']) => {
-  if (!options || options.length === 0) return null;
-
-  const sbpOption = options.find((option) => {
-    const normalizedId = option.id.toLowerCase();
-    const normalizedName = option.name.toLowerCase();
-    return (
-      normalizedId.includes('sbp') ||
-      normalizedName.includes('сбп') ||
-      normalizedName.includes('sbp')
-    );
-  });
-
-  return sbpOption?.id ?? options[0].id;
-};
-
-const sortOptionsWithSbpFirst = (options?: PaymentMethod['options']) => {
-  if (!options || options.length <= 1) return options ?? [];
-
-  const isPreferredOption = (option: PaymentMethodOption) => {
-    const normalizedId = option.id.toLowerCase();
-    const normalizedName = option.name.toLowerCase();
-    return (
-      normalizedId.includes('sbp') ||
-      normalizedName.includes('сбп') ||
-      normalizedName.includes('sbp')
-    );
-  };
-
-  return [...options].sort((left, right) => {
-    const leftIsPreferred = isPreferredOption(left);
-    const rightIsPreferred = isPreferredOption(right);
-
-    if (leftIsPreferred === rightIsPreferred) return 0;
-    return leftIsPreferred ? -1 : 1;
-  });
 };
 
 export default function TopUpAmount() {
@@ -107,6 +91,7 @@ export default function TopUpAmount() {
   const method = methods?.find((m) => m.id === methodId);
   const requiresPaymentEmail = method?.id === 'antilopay' && hasTargetBotContract();
   const user = useAuthStore((state) => state.user);
+  const saved = useSavedTopUp(method, user?.id);
   const [paymentEmail, setPaymentEmail] = useState<{
     accountId: number | undefined;
     email: string;
@@ -120,7 +105,10 @@ export default function TopUpAmount() {
   }, [navigate, returnTo]);
 
   // Auto-redirect when success notification appears (e.g., balance topped up via WebSocket)
-  useCloseOnSuccessNotification(handleSuccess);
+  useCloseOnSuccessNotification(() => {
+    if (methodId === 'yookassa' && loadTopUpPendingInfo()?.method_id === 'yookassa') return;
+    handleSuccess();
+  });
 
   const currencyDecimals = targetCurrency === 'IRR' || targetCurrency === 'RUB' ? 0 : 2;
   const getQuickValue = (rub: number) =>
@@ -149,13 +137,12 @@ export default function TopUpAmount() {
           ? Math.ceil(convertAmount(exactRubles)).toString()
           : getQuickValue(exactRubles);
   const [error, setError] = useState<string | null>(null);
-  const [selectedOption, setSelectedOption] = useState<string | null>(
-    getPreferredOptionId(method?.options),
-  );
+  const [selectedOption, setSelectedOption] = useState<string | null>(getPreferredOptionId(method));
   const [paymentPhone, setPaymentPhone] = useState('');
   const needsPaymentPhone = requiresPaymentPhone(method?.id, selectedOption);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Discard the previous payer's input when its scope changes.
   useEffect(() => setPaymentPhone(''), [user?.id, method?.id, selectedOption]);
+  const [attempt, setAttempt] = useState<TopUpPendingInfo | null>(null);
   const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
   const [qrPayload, setQrPayload] = useState<string | null>(null);
   const handleTopUpBack = useCallback(() => {
@@ -201,9 +188,9 @@ export default function TopUpAmount() {
 
     const optionExists = method.options.some((option) => option.id === selectedOption);
     if (!optionExists) {
-      setSelectedOption(getPreferredOptionId(method.options));
+      setSelectedOption(getPreferredOptionId(method));
     }
-  }, [method?.options, selectedOption]);
+  }, [method, selectedOption]);
 
   const starsPaymentMutation = useMutation({
     mutationFn: (amountKopeks: number) => balanceApi.createStarsInvoice(amountKopeks),
@@ -250,33 +237,62 @@ export default function TopUpAmount() {
       qr_payload?: string | null;
     },
     unknown,
-    number
+    { amountKopeks: number; cardId?: number; owner?: number; option?: string },
+    TopUpPendingInfo | null
   >({
-    mutationFn: (amountKopeks: number) => {
+    onMutate: ({ amountKopeks, owner, cardId }) => {
+      if (method?.id !== 'yookassa') return null;
+      const pending = {
+        owner_id: owner,
+        saved_card_id: cardId,
+        amount_kopeks: amountKopeks,
+        method_id: method.id,
+        method_name: method.name || 'YooKassa',
+        payment_id: '',
+        created_at: Date.now(),
+        returnTo: getTopUpReturnPath(returnTo),
+      };
+      saveTopUpPendingInfo(pending);
+      return pending;
+    },
+    mutationFn: ({ amountKopeks, cardId, owner, option }) => {
       if (!method) throw new Error('Method not loaded');
+      if (cardId) {
+        if (!owner || useAuthStore.getState().user?.id !== owner)
+          throw new Error('Payment owner changed');
+        return balanceApi.createSavedCardTopUp(amountKopeks, cardId, owner);
+      }
       if (requiresPaymentEmail)
-        return balanceApi.createTopUp(
-          amountKopeks,
-          method.id,
-          selectedOption || undefined,
-          customerEmail.trim(),
-        );
+        return balanceApi.createTopUp(amountKopeks, method.id, option, customerEmail.trim());
       if (needsPaymentPhone)
         return balanceApi.createTopUp(
           amountKopeks,
           method.id,
-          selectedOption || undefined,
+          option,
           undefined,
           paymentPhone.trim(),
         );
-      return balanceApi.createTopUp(amountKopeks, method.id, selectedOption || undefined);
+      return balanceApi.createTopUp(amountKopeks, method.id, option);
     },
-    onSuccess: (data) => {
-      const redirectUrl = data.payment_url || data.invoice_url;
+    onSuccess: (data, { amountKopeks, cardId }, started) => {
+      const redirectUrl = data?.payment_url || data?.invoice_url;
+      if (started) {
+        if (!isCurrentTopUp(started)) return;
+        const pending = {
+          ...started,
+          payment_id: getYooKassaPaymentId(data, amountKopeks),
+        };
+        saveTopUpPendingInfo(pending);
+        if (cardId || !redirectUrl || data.amount_kopeks !== amountKopeks) {
+          navigate('/balance/top-up/result?method=yookassa', { replace: true });
+          return;
+        }
+        setAttempt(pending);
+      }
       if (redirectUrl) {
         // Save payment info for the result page (do BEFORE possible redirect,
         // иначе после window.location.href этот код не выполнится).
-        if (method && data.payment_id) {
+        if (!started && method && data.payment_id) {
           const methodKey = method.id.toLowerCase().replace(/-/g, '_');
           const displayName =
             method.name || t(`balance.paymentMethods.${methodKey}.name`, { defaultValue: '' });
@@ -326,14 +342,29 @@ export default function TopUpAmount() {
         submissionLockRef.current = false;
       }
     },
-    onError: (err: unknown) => {
+    onError: (err: unknown, _amount, started) => {
+      if (started) {
+        if (!isCurrentTopUp(started)) return;
+        if (started.saved_card_id && err instanceof CheckoutStorageError) {
+          clearTopUpPendingInfo();
+          setError(t('balance.savedCheckoutUnavailable'));
+          submissionLockRef.current = false;
+          return;
+        }
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        if (!status || status >= 500 || status === 408 || status === 409) {
+          navigate('/balance/top-up/result?method=yookassa', { replace: true });
+          return;
+        }
+        clearTopUpPendingInfo();
+      }
       const detail = getLocalizedApiErrorMessage(err, t('balance.errors.paymentFailed'), t);
       setError(detail.includes('not yet implemented') ? t('balance.useBot') : detail);
       submissionLockRef.current = false;
     },
   });
 
-  useCreatedTopUpStatus(methodId, topUpMutation.data?.payment_id);
+  const status = useCreatedTopUpStatus(methodId, topUpMutation.data?.payment_id, attempt);
 
   // Auto-focus input (only on desktop — mobile keyboard hides bottom nav)
   useEffect(() => {
@@ -361,18 +392,23 @@ export default function TopUpAmount() {
   }
 
   const hasOptions = method.options && method.options.length > 0;
-  const orderedOptions = sortOptionsWithSbpFirst(method.options);
-  const optionMinimum =
-    method.options?.find((option) => option.id === selectedOption)?.min_amount_kopeks ?? 0;
-  const minRubles = Math.max(method.min_amount_kopeks, optionMinimum) / 100;
+  const channel = saved.selected ? savedMethodChannel(saved.selected.method_type) : selectedOption;
+  const blocked = saved.blocked || (hasOptions && !channel);
+  const minimumFor = (id: string | null | undefined) =>
+    Math.max(
+      method.min_amount_kopeks,
+      method.options?.find((option) => option.id === id)?.min_amount_kopeks ?? 0,
+    ) / 100;
+  const minRubles = minimumFor(channel);
   const maxRubles = method.max_amount_kopeks / 100;
   const methodKey = method.id.toLowerCase().replace(/-/g, '_');
   const isStarsMethod = methodKey.includes('stars');
   const methodName =
     method.name || t(`balance.paymentMethods.${methodKey}.name`, { defaultValue: '' });
 
-  const handleSubmit = () => {
-    if (submissionLockRef.current) return;
+  const handleSubmit = (hosted = false) => {
+    if (submissionLockRef.current || saved.loading || (saved.missing && !hosted)) return;
+    const minRubles = minimumFor(hosted ? 'link_method' : channel);
     setError(null);
     setPaymentUrl(null);
     setQrPayload(null);
@@ -387,7 +423,7 @@ export default function TopUpAmount() {
       setError(t('balance.paymentPhoneInvalid'));
       return;
     }
-    if (hasOptions && !selectedOption) {
+    if (!hosted && hasOptions && !channel) {
       setError(t('balance.errors.selectMethod'));
       return;
     }
@@ -433,7 +469,12 @@ export default function TopUpAmount() {
     if (isStarsMethod) {
       starsPaymentMutation.mutate(amountKopeks);
     } else {
-      topUpMutation.mutate(amountKopeks);
+      topUpMutation.mutate({
+        amountKopeks,
+        cardId: hosted ? undefined : saved.selected?.id,
+        owner: user?.id,
+        option: hosted ? 'link_method' : selectedOption || undefined,
+      });
     }
   };
 
@@ -491,34 +532,14 @@ export default function TopUpAmount() {
         </div>
       </motion.div>
 
-      {/* Payment options (if any) */}
-      {hasOptions && orderedOptions.length > 0 && (
-        <motion.div variants={staggerItem} className="space-y-2">
-          <label className="text-sm font-medium text-dark-400">{t('balance.paymentMethod')}</label>
-          <div className="grid grid-cols-2 gap-2">
-            {orderedOptions.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={selectedOption === opt.id}
-                onClick={() => setSelectedOption(opt.id)}
-                className={`relative rounded-xl border px-4 py-3 text-sm font-semibold transition-all duration-200 ${
-                  selectedOption === opt.id
-                    ? 'border-transparent bg-accent-500/15 text-accent-400 ring-2 ring-accent-500/40'
-                    : 'border-dark-700/50 bg-dark-800/70 text-dark-300 hover:bg-dark-700/70'
-                }`}
-              >
-                {opt.name}
-                {selectedOption === opt.id && (
-                  <span className="absolute right-1.5 top-1.5">
-                    <span className="block h-2 w-2 rounded-full bg-accent-500" />
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </motion.div>
-      )}
+      <TopUpOptions
+        method={method}
+        selectedOption={selectedOption}
+        saved={saved}
+        disabled={isPending || paymentCreated}
+        onChoose={setSelectedOption}
+        onLink={() => handleSubmit(true)}
+      />
 
       {needsPaymentPhone && <PaymentPhoneInput value={paymentPhone} onChange={setPaymentPhone} />}
       {requiresPaymentEmail && (
@@ -578,7 +599,7 @@ export default function TopUpAmount() {
                 }
               }}
               placeholder="0"
-              className="h-14 w-full bg-transparent px-4 pr-12 text-xl font-bold text-dark-100 placeholder:text-dark-600 focus:outline-none"
+              className="h-14 w-full bg-transparent px-4 pr-12 rtl:pr-16 text-xl font-bold text-dark-100 placeholder:text-dark-600 focus:outline-none"
               autoComplete="off"
             />
             <span className="absolute right-4 top-1/2 -translate-y-1/2 text-base font-semibold text-dark-500">
@@ -587,11 +608,11 @@ export default function TopUpAmount() {
           </div>
           <button
             type="button"
-            onClick={handleSubmit}
-            disabled={isPending || paymentCreated || !amount || parseFloat(amount) <= 0}
+            onClick={() => handleSubmit()}
+            disabled={blocked || isPending || paymentCreated || !amount || parseFloat(amount) <= 0}
             aria-busy={isPending || undefined}
             className={`flex h-14 shrink-0 items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-base font-bold transition-colors duration-200 ${
-              isPending || paymentCreated || !amount || parseFloat(amount) <= 0
+              blocked || isPending || paymentCreated || !amount || parseFloat(amount) <= 0
                 ? 'cursor-not-allowed bg-dark-700 text-dark-500'
                 : isStarsMethod
                   ? 'bg-gradient-to-r from-yellow-500 to-orange-500 text-white shadow-lg shadow-yellow-500/25 hover:from-yellow-400 hover:to-orange-400 active:from-yellow-600 active:to-orange-600'
@@ -666,7 +687,12 @@ export default function TopUpAmount() {
       )}
 
       {/* Payment link display - shown when URL is received */}
-      {paymentUrl && (
+      {attempt && !status.checking && !status.paid && (
+        <div className="flex flex-col gap-3 text-center">
+          <YooKassaNotice {...status} />
+        </div>
+      )}
+      {paymentUrl && !status.failed && (
         <motion.div
           variants={staggerItem}
           className="space-y-3 rounded-2xl border border-success-500/20 bg-success-500/10 p-4"

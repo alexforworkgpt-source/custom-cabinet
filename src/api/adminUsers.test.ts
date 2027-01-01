@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const clientMocks = vi.hoisted(() => ({
   delete: vi.fn(),
+  post: vi.fn(),
   get: vi.fn(),
 }));
 
@@ -74,4 +75,46 @@ describe('adminUsersApi v1.66 contracts', () => {
       params: { force: true },
     });
   });
+});
+
+it('sends an optional trimmed reason only for the selected account and payment', async () => {
+  const data = {
+    success: true,
+    transaction_id: 21,
+    disputed_at: '2026-01-01',
+    already_disputed: false,
+    earnings_reversed: 1,
+    reversed_kopeks: 200,
+    debited_kopeks: 100,
+    shortfall_kopeks: 100,
+  };
+  clientMocks.post.mockResolvedValue({ data });
+  expect(await adminUsersApi.disputeTransaction(12, 21, '  review  ')).toEqual(data);
+  expect(clientMocks.post).toHaveBeenLastCalledWith(
+    '/cabinet/admin/users/12/transactions/21/dispute',
+    { reason: 'review' },
+  );
+  await adminUsersApi.disputeTransaction(12, 21, '  ');
+  expect(clientMocks.post).toHaveBeenLastCalledWith(
+    '/cabinet/admin/users/12/transactions/21/dispute',
+    {},
+  );
+});
+
+it('accepts 500 characters but refuses longer reasons before sending', async () => {
+  clientMocks.post.mockClear().mockResolvedValue({ data: { success: true, transaction_id: 21 } });
+  const reason = 'x'.repeat(500);
+  await adminUsersApi.disputeTransaction(12, 21, reason);
+  await expect(adminUsersApi.disputeTransaction(12, 21, `${reason}x`)).rejects.toThrow();
+  expect(clientMocks.post).toHaveBeenCalledTimes(1);
+});
+
+it('does not present an unconfirmed or unrelated payment as disputed', async () => {
+  for (const data of [
+    { success: false, transaction_id: 21 },
+    { success: true, transaction_id: 22 },
+  ]) {
+    clientMocks.post.mockResolvedValueOnce({ data });
+    await expect(adminUsersApi.disputeTransaction(12, 21)).rejects.toThrow();
+  }
 });

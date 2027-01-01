@@ -20,7 +20,7 @@ describe.each(Object.keys(resources) as (keyof typeof resources)[])(
         fallbackLng: false,
         resources: { [language]: { translation: resources[language] } },
       });
-      expect(AUTH_ERROR_LITERAL_KEYS).toHaveLength(41);
+      expect(AUTH_ERROR_LITERAL_KEYS).toHaveLength(46);
       for (const [literal, key] of AUTH_ERROR_LITERAL_KEYS) {
         const response = Object.freeze({ status: 401, data: Object.freeze({ detail: literal }) });
         const error = Object.freeze({ isAxiosError: true, response });
@@ -41,3 +41,14 @@ describe.each(Object.keys(resources) as (keyof typeof resources)[])(
     });
   },
 );
+
+it('translates auth errors introduced by the current contract', async () => {
+  const translation = ru;
+  const i18n = createInstance();
+  await i18n.init({ lng: 'ru', resources: { ru: { translation } } });
+  const literal = 'Invalid or expired link confirmation';
+  const failure = { isAxiosError: true, response: { status: 400, data: { detail: literal } } };
+  expect(getLocalizedApiErrorMessage(failure, 'fallback', i18n.t)).toBe(
+    translation.apiErrors.auth046,
+  );
+});

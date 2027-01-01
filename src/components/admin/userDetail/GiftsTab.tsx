@@ -45,7 +45,7 @@ function GiftCard({
   gift: AdminUserGiftItem;
   direction: 'sent' | 'received';
   locale: string;
-  onNavigateToUser: (userId: number) => void;
+  onNavigateToUser?: (userId: number) => void;
 }) {
   const { t } = useTranslation();
   const { formatWithCurrency } = useCurrency();
@@ -109,14 +109,17 @@ function GiftCard({
         <div>
           <span className="text-dark-500">{otherPartyLabel}:</span>{' '}
           <span className="text-dark-300">{otherPartyName}</span>
-          {otherPartyId && (
-            <button
-              onClick={() => onNavigateToUser(otherPartyId)}
-              className="ml-1 text-accent-400 hover:text-accent-300"
-            >
-              #{otherPartyId}
-            </button>
-          )}
+          {otherPartyId &&
+            (onNavigateToUser ? (
+              <button
+                onClick={() => onNavigateToUser(otherPartyId)}
+                className="ml-1 text-accent-400 hover:text-accent-300"
+              >
+                #{otherPartyId}
+              </button>
+            ) : (
+              <span className="ml-1 text-dark-400">#{otherPartyId}</span>
+            ))}
         </div>
         <div>
           <span className="text-dark-500">{t('admin.users.detail.gifts.amount')}:</span>{' '}
@@ -171,7 +174,7 @@ export interface GiftsTabProps {
   giftsLoading: boolean;
   giftsData: AdminUserGiftsResponse | null;
   locale: string;
-  onNavigateToUser: (userId: number) => void;
+  onNavigateToUser?: (userId: number) => void;
 }
 
 export function GiftsTab({ giftsLoading, giftsData, locale, onNavigateToUser }: GiftsTabProps) {

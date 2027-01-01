@@ -10,9 +10,14 @@ import { openPaymentUrl } from '../../../utils/openPaymentUrl';
 import { canUseCisPayPeriod, cisPayErrorKey } from '../../../utils/cispayRecurring';
 import { Skeleton } from '@/components/ui/skeleton';
 
+import { tariffPurchaseTarget } from '@/utils/tariffPurchaseTarget';
+import { useTariffSelectionError } from './useTariffSelectionError';
 type Props = {
+  onCopyActivated?: () => void;
+  onInvalidSelection?: (key: string) => void;
   tariffId: number;
   subscriptionId?: number;
+  asCopy?: boolean;
   periodDays?: number;
   deviceLimit?: number;
   disabled?: boolean;
@@ -35,19 +40,23 @@ export function CisPayPurchaseButton(props: Props) {
     userId,
     props.tariffId,
     props.subscriptionId,
+    props.asCopy === true,
     props.periodDays,
     props.deviceLimit,
   ]);
   const quoteMutation = useMutation({
-    mutationFn: () =>
-      subscriptionApi.quoteCisPayRecurring({
+    mutationFn: async () => {
+      const data = await subscriptionApi.quoteCisPayRecurring({
         tariff_id: props.tariffId,
-        subscription_id: props.subscriptionId,
+        ...tariffPurchaseTarget(props.asCopy, props.subscriptionId),
         period_days: props.periodDays!,
         device_limit: props.deviceLimit,
-      }),
-    onSuccess: (data) => {
-      setQuote({ key, data });
+      });
+      return { key, data };
+    },
+    onSuccess: (result) => {
+      setQuote(result);
+      checkout.current = null;
       setStatus(null);
     },
   });
@@ -74,6 +83,7 @@ export function CisPayPurchaseButton(props: Props) {
     },
     onSuccess: (data) => {
       setStatus(data.status);
+      if (data.status === 'ACTIVE') props.onCopyActivated?.();
       setTargetId(data.subscription_id ?? undefined);
       setPaymentUrl(data.redirect_url ?? null);
       queryClient.invalidateQueries({ queryKey: ['cispay-recurring'] });
@@ -83,6 +93,7 @@ export function CisPayPurchaseButton(props: Props) {
       if (data.redirect_url) openPaymentUrl(data.redirect_url, platform, openLink);
     },
   });
+  useTariffSelectionError(props.onInvalidSelection, quoteMutation.error, purchaseMutation.error);
   const current = quote?.key === key ? quote.data : null;
   const busy = quoteMutation.isPending || purchaseMutation.isPending;
   const unresolved =

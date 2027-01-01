@@ -11,6 +11,10 @@ import { EnvLockedBadge } from '@/components/admin/EnvLockedBadge';
 import { PageSkeleton, Skeleton } from '@/components/ui/skeleton';
 
 type NumberOrEmpty = number | '';
+const limits = [
+  { field: 'withdrawal_earning_hold_days', label: 'earningHoldDays', max: 365 },
+  { field: 'withdrawal_risk_confirm_threshold', label: 'riskConfirmThreshold', max: 100 },
+] as const;
 
 export default function AdminPartnerSettings() {
   const { t } = useTranslation();
@@ -35,6 +39,8 @@ export default function AdminPartnerSettings() {
     withdrawal_min_amount_kopeks: NumberOrEmpty;
     withdrawal_cooldown_days: NumberOrEmpty;
     withdrawal_requisites_text: string;
+    withdrawal_earning_hold_days: NumberOrEmpty;
+    withdrawal_risk_confirm_threshold: NumberOrEmpty;
   }>({
     referral_program_enabled: true,
     partner_section_visible: true,
@@ -42,6 +48,8 @@ export default function AdminPartnerSettings() {
     withdrawal_min_amount_kopeks: 100000,
     withdrawal_cooldown_days: 30,
     withdrawal_requisites_text: '',
+    withdrawal_earning_hold_days: '',
+    withdrawal_risk_confirm_threshold: '',
   });
 
   useEffect(() => {
@@ -53,6 +61,8 @@ export default function AdminPartnerSettings() {
         withdrawal_min_amount_kopeks: settings.withdrawal_min_amount_kopeks,
         withdrawal_cooldown_days: settings.withdrawal_cooldown_days,
         withdrawal_requisites_text: settings.withdrawal_requisites_text,
+        withdrawal_earning_hold_days: settings.withdrawal_earning_hold_days ?? '',
+        withdrawal_risk_confirm_threshold: settings.withdrawal_risk_confirm_threshold ?? '',
       });
     }
   }, [settings]);
@@ -78,16 +88,36 @@ export default function AdminPartnerSettings() {
     formData.withdrawal_cooldown_days !== '' &&
     formData.withdrawal_cooldown_days >= 0 &&
     formData.withdrawal_cooldown_days <= 365;
-  const isValid = !formData.withdrawal_enabled || (isMinAmountValid && isCooldownValid);
+  const supported = limits.every(({ field }) => typeof settings?.[field] === 'number');
+  const validLimit = (field: (typeof limits)[number]['field'], max: number) => {
+    const value = formData[field];
+    return (
+      envLocked.has(field) ||
+      (value !== '' && Number.isInteger(value) && value >= 0 && value <= max)
+    );
+  };
+  const validLimits = !supported || limits.every(({ field, max }) => validLimit(field, max));
+  const isValid =
+    !formData.withdrawal_enabled || (isMinAmountValid && isCooldownValid && validLimits);
 
   const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
     if (!isValid) return;
     const update: PartnerSettingsUpdate = {
-      ...formData,
-      withdrawal_min_amount_kopeks: toNumber(formData.withdrawal_min_amount_kopeks, 100000),
-      withdrawal_cooldown_days: toNumber(formData.withdrawal_cooldown_days, 30),
+      referral_program_enabled: formData.referral_program_enabled,
+      partner_section_visible: formData.partner_section_visible,
+      withdrawal_enabled: formData.withdrawal_enabled,
     };
+    if (formData.withdrawal_enabled) {
+      update.withdrawal_min_amount_kopeks = toNumber(formData.withdrawal_min_amount_kopeks, 100000);
+      update.withdrawal_cooldown_days = toNumber(formData.withdrawal_cooldown_days, 30);
+      update.withdrawal_requisites_text = formData.withdrawal_requisites_text;
+      if (supported)
+        for (const { field } of limits) {
+          const value = formData[field];
+          if (value !== '') update[field] = value;
+        }
+    }
     updateMutation.mutate(omitEnvLocked(update, envLocked));
   };
 
@@ -287,6 +317,39 @@ export default function AdminPartnerSettings() {
             </p>
           </div>
 
+          {supported &&
+            limits.map(({ field, label, max }) => (
+              <div key={field} className="mb-4">
+                <label
+                  htmlFor={`ps-${label}`}
+                  className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium text-dark-300"
+                >
+                  {t(`admin.partners.settingsFields.${label}`)}
+                  {envLocked.has(field) && <EnvLockedBadge />}
+                </label>
+                <input
+                  id={`ps-${label}`}
+                  aria-describedby={`ps-${label}-hint`}
+                  required
+                  aria-invalid={formData.withdrawal_enabled && !validLimit(field, max)}
+                  type="number"
+                  min={0}
+                  max={max}
+                  value={formData[field]}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      [field]: e.target.value === '' ? '' : e.target.valueAsNumber,
+                    })
+                  }
+                  className="input"
+                  disabled={!formData.withdrawal_enabled || envLocked.has(field)}
+                />
+                <p id={`ps-${label}-hint`} className="mt-1 text-xs text-dark-500">
+                  {t(`admin.partners.settingsFields.${label}Desc`)}
+                </p>
+              </div>
+            ))}
           {/* Requisites Text */}
           <div>
             <label className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium text-dark-300">

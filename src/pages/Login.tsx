@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../store/auth';
 import { useShallow } from 'zustand/shallow';
 import { authApi } from '../api/auth';
-import { isValidEmail } from '../utils/validation';
+import { isPasswordTooLong, isValidEmail } from '../utils/validation';
 import {
   brandingApi,
   getCachedBranding,
@@ -213,7 +213,8 @@ export default function Login() {
   // with stale tokens triggering interceptor refresh/redirect loops
   useEffect(() => {
     // Don't attempt Telegram auth until store initialization is done
-    if (isAuthInitializing) return;
+    // An explicit session termination must not immediately sign in with the same launch data.
+    if (isAuthInitializing || location.state?.sessionsClosed) return;
 
     const tryTelegramAuth = async () => {
       const initialInitData = getTelegramInitData();
@@ -262,7 +263,15 @@ export default function Login() {
     };
 
     tryTelegramAuth();
-  }, [isAuthInitializing, loginWithTelegram, navigate, t, getReturnUrl, consent.capture]);
+  }, [
+    isAuthInitializing,
+    loginWithTelegram,
+    navigate,
+    t,
+    getReturnUrl,
+    consent.capture,
+    location.state,
+  ]);
 
   const handleRetryTelegramAuth = () => {
     // Clear ALL cached auth state to prevent stale token/initData loops
@@ -288,6 +297,11 @@ export default function Login() {
     // Валидация email
     if (!email.trim() || !isValidEmail(email.trim())) {
       setError(t('auth.invalidEmail', 'Please enter a valid email address'));
+      return;
+    }
+
+    if (isPasswordTooLong(password)) {
+      setError(t('auth.passwordTooLong'));
       return;
     }
 
@@ -485,7 +499,10 @@ export default function Login() {
                   </p>
                 </div>
               ) : (
-                <TelegramLoginButton referralCode={referralCode || undefined} />
+                <TelegramLoginButton
+                  getReturnUrl={getReturnUrl}
+                  referralCode={referralCode || undefined}
+                />
               )}
             </div>
 

@@ -1,6 +1,17 @@
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 import type { User } from '../../src/types';
 
+// Keep browser expectations independent of the compiled app's version checks.
+const botSha = process.env.VITE_UPSTREAM_BOT_SHA;
+const devContract = process.env.VITE_UPSTREAM_BOT_CONTRACT;
+export const supportsBot53Features = botSha
+  ? botSha === '64beb370e6d69b23d3b651f91033f3b72e9e1f56' ||
+    botSha === 'bbcdac1cd47729b848e125e47917fb25e36794bd'
+  : devContract === '5.3.0' || devContract === '5.4.0';
+export const supportsRenewalOperations =
+  supportsBot53Features ||
+  (botSha ? botSha === '4425f348070800e3bf9fb760f9ec787b8e6c5dc4' : devContract === '5.2.1');
+
 export const browserTestUser: User = {
   id: 1,
   telegram_id: null,
@@ -64,8 +75,10 @@ export const baseApiResponses: Record<string, unknown> = {
   '/api/cabinet/branding/favicon': {},
   '/api/cabinet/branding/gift-enabled': { enabled: false },
   '/api/cabinet/branding/themes': { dark: true, light: true },
+  '/api/cabinet/raffles/summary': { enabled: false, has_visible: false, active_id: null },
   '/api/cabinet/contests/count': { count: 0 },
   '/api/cabinet/gift/pending': [],
+  '/api/cabinet/landing/purchases/pending': [],
   '/api/cabinet/info/languages': {
     languages: [
       { code: 'en', name: 'English', flag: 'EN' },
@@ -167,6 +180,14 @@ interface PrepareAuthenticatedPageOptions {
   onboardingCompleted?: boolean;
 }
 
+async function mockExchangeRates(page: Page) {
+  await page.route('https://open.er-api.com/v6/latest/RUB', (route) =>
+    route.fulfill({
+      json: { result: 'success', base_code: 'RUB', rates: { USD: 0.01, CNY: 0.07, IRR: 420 } },
+    }),
+  );
+}
+
 export async function prepareAuthenticatedPage(
   page: Page,
   options: PrepareAuthenticatedPageOptions = {},
@@ -224,6 +245,7 @@ export async function prepareAuthenticatedPage(
   await page.route('**/health/unified', (route) =>
     route.fulfill({ status: 200, json: { status: 'ok' } }),
   );
+  await mockExchangeRates(page);
   await page.route('https://api.exchangerate.host/**', (route) =>
     route.fulfill({
       status: 200,
@@ -270,4 +292,13 @@ export async function mockTopUpNotification(page: Page) {
     await expect(dialog.getByLabel('Close', { exact: true })).toBeFocused();
     return dialog;
   };
+}
+
+export async function prepareGuestPage(page: Page) {
+  await mockExchangeRates(page);
+  await page.addInitScript(() => localStorage.setItem('cabinet_language', 'en'));
+  await page.route('**/health/unified', (route) => route.fulfill({ json: { status: 'ok' } }));
+  await page.route('**/api/cabinet/**', (route) =>
+    route.fulfill({ json: baseApiResponses[new URL(route.request().url()).pathname] ?? {} }),
+  );
 }

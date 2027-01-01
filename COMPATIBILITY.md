@@ -4,6 +4,46 @@ This document records verified source compatibility for each Custom Cabinet
 baseline and Release Bundle. Tags and commit SHAs are immutable technical
 identifiers, not public branding.
 
+## Local v1.84.0 adaptation — 2027-01-01
+
+| Identity | Local verification target |
+| --- | --- |
+| Published Custom Cabinet reference | `cabinet-v2026.12.17` / `0347d6b49118c886c438e3db378fc7cf6e1ef0ff` |
+| Receiving Custom Cabinet HEAD | `4914bd39cc5411ad3c6d2564a38dd8878ddb1dd1` with preserved local changes |
+| Upstream Cabinet | `v1.84.0` / `2bc58a8f1f8ede607efbecb7352cdfa38922c896` |
+| Upstream Bot contract | `v5.4.0` / `bbcdac1cd47729b848e125e47917fb25e36794bd` |
+| Tested source manifest | `439e4a6b3b91609674834fd9e08e4b9dbf7da4cd9681ebe353ac2995a9ca815e` |
+| Tested compiled artifact | `159f2ee3dea16a3643bd9b71fc84ffe9130b277e9bb2a04249c77c3271b7e12b` (357 files) |
+| Separate accepted R1–R8 artifact | `359902b1d09ab693f08c629a1c3fd7caf8b7e2b76cf84f8569dcddd12d4a61a9` |
+| Release Bundle | Not scheduled |
+
+The local gate passed with Node 24.15.0, npm 11.6.2, Playwright 1.63.0,
+the existing package lock, and the exact Bot SHA in the compile-time settings.
+The same-origin API path was `/api`; application branding was `Cabinet`
+with logo `V` and an empty Telegram bot username.
+
+| Verification | Result |
+| --- | --- |
+| Source check and type-check/build | PASS |
+| Vitest | 2378 passed, one pre-existing timeout passed on focused repeat |
+| Local release fixture tests | 16 passed |
+| Chromium on the compiled artifact | 4093 passed, 42 planned skips; 26 initial failures resolved by repeat |
+| R9 focused browser tests | 170 passed after two navigation-timeout repeats, plus 20 cases in the corrected test model |
+| Visual acceptance | 5040 exact-artifact comparisons with C and the accepted R1–R8 checkpoint, plus 254 R9 frames |
+| Standards and specification review | PASS after regression fixes and test-only model recheck |
+| Snow, Lite Mode, BSCHEKER and DPI guard checks | PASS |
+
+The 26-case browser repeat used byte-identical compiled output. One browser
+test fixture was corrected to return the accepted rules state after the
+successful operation; application source bytes were unchanged for that
+correction. The R9 feature is gated by the v5.4.0 contract and user-visible
+availability, and administrative actions retain their individual permissions.
+
+The checks covered mocked Cabinet API responses and a Telegram Mini App
+emulation. Physical Telegram, actual Bot connectivity, financial operations,
+Installer lifecycle, publication and production deployment remain unverified
+for this local candidate. See [ADR 0008](docs/adr/0008-adapt-upstream-v1.84.0-bot-v5.4.0.md).
+
 ## Installer database upgrade and restore preflight — 2026-11-21
 
 The comparison starts at `bundle-v2026.11.09`, with Upstream Bot `v5.2.0`

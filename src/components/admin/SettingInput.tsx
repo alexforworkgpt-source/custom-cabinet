@@ -62,9 +62,12 @@ export function SettingInput({ setting, onUpdate, disabled }: SettingInputProps)
   };
 
   const handleSave = () => {
-    // Empty secret field = the admin opened edit but didn't change anything → keep the stored
-    // secret instead of overwriting it with an empty value.
-    if (setting.is_secret && value === '') {
+    if (disabled) return;
+    // Masked secrets and URLs must never be resubmitted as replacement values.
+    if (
+      (setting.is_secret && (!value || value === currentValue)) ||
+      ((setting.is_secret || currentValue.includes('••••••••')) && value.includes('••••••••'))
+    ) {
       handleCancel();
       return;
     }
@@ -78,7 +81,7 @@ export function SettingInput({ setting, onUpdate, disabled }: SettingInputProps)
   };
 
   // Dropdown for choices
-  if (setting.choices && setting.choices.length > 0) {
+  if (!setting.is_secret && setting.choices && setting.choices.length > 0) {
     return (
       <select
         value={currentValue}

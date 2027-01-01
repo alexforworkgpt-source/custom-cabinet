@@ -10,7 +10,8 @@ interface PermissionRouteProps {
   /** Single permission to check */
   permission?: string;
   /** Multiple permissions (OR by default, AND if requireAll is true) */
-  permissions?: string[];
+  permissions?: readonly string[];
+  withLayout?: boolean;
   /** When true, ALL listed permissions are required instead of ANY */
   requireAll?: boolean;
 }
@@ -20,6 +21,7 @@ export function PermissionRoute({
   permission,
   permissions,
   requireAll = false,
+  withLayout = true,
 }: PermissionRouteProps) {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const isLoading = useAuthStore((state) => state.isLoading);
@@ -27,9 +29,13 @@ export function PermissionRoute({
   const location = useLocation();
 
   const permissionsLoaded = usePermissionStore((state) => state.isLoaded);
-  const hasPermission = usePermissionStore((state) => state.hasPermission);
-  const hasAnyPermission = usePermissionStore((state) => state.hasAnyPermission);
-  const hasAllPermissions = usePermissionStore((state) => state.hasAllPermissions);
+  const hasAccess = usePermissionStore((state) => {
+    if (permission) return state.hasPermission(permission);
+    if (!permissions?.length) return true;
+    return requireAll
+      ? state.hasAllPermissions(...permissions)
+      : state.hasAnyPermission(...permissions);
+  });
 
   // Still loading auth state, or admin but permissions not fetched yet
   if (isLoading || (isAdmin && !permissionsLoaded)) {
@@ -45,26 +51,11 @@ export function PermissionRoute({
     return <Navigate to="/" replace />;
   }
 
-  // Check permissions if specified
-  const needsPermissionCheck = permission || (permissions && permissions.length > 0);
-
-  if (needsPermissionCheck) {
-    let hasAccess = false;
-
-    if (permission) {
-      hasAccess = hasPermission(permission);
-    } else if (permissions && permissions.length > 0) {
-      hasAccess = requireAll ? hasAllPermissions(...permissions) : hasAnyPermission(...permissions);
-    }
-
-    if (!hasAccess) {
-      // Redirect back to the admin landing — unless we're already there
-      // (would loop) or the landing itself is what we lack permission for.
-      // Fall back to the user dashboard in that case.
-      const target = location.pathname === '/admin' ? '/' : '/admin';
-      return <Navigate to={target} replace />;
-    }
+  if (!hasAccess) {
+    // Avoid a redirect loop on the admin landing page.
+    const target = location.pathname === '/admin' ? '/' : '/admin';
+    return <Navigate to={target} replace />;
   }
 
-  return <Layout>{children}</Layout>;
+  return withLayout ? <Layout>{children}</Layout> : <>{children}</>;
 }

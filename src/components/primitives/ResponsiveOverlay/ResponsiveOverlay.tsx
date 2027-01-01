@@ -81,7 +81,7 @@ export function ResponsiveOverlay({
             panelClassName,
             compactHeader && 'flex flex-col gap-1 overflow-hidden',
             fullscreen &&
-              'flex h-dvh max-h-dvh max-w-none flex-col overflow-hidden rounded-none border-0 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]',
+              'flex h-dvh max-h-dvh w-full max-w-none flex-col overflow-hidden rounded-none border-0 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]',
           )}
         >
           <DialogHeader className={centerHeader ? 'px-10 text-center sm:text-center' : 'pr-10'}>

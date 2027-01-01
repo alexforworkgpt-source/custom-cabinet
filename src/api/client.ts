@@ -74,41 +74,62 @@ const AUTH_ENDPOINTS = [
   '/cabinet/auth/deeplink/',
   '/cabinet/auth/login/auto',
   '/cabinet/landing/',
+  '/cabinet/raffles/public/',
 ];
 
-function isAuthEndpoint(url: string | undefined): boolean {
+function isAuthEndpoint(url: string | undefined, method?: string): boolean {
   if (!url) return false;
+  const path = url.split('?')[0];
+  if (method === 'get' && path === '/cabinet/landing/purchases/pending') return false;
+  if (method === 'post' && /^\/cabinet\/landing\/purchase\/[^\/?#]+\/activate$/.test(path))
+    return false;
   return AUTH_ENDPOINTS.some((endpoint) => url.startsWith(endpoint));
 }
 
-apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+type SessionRequest = InternalAxiosRequestConfig & { _retry?: boolean; _session?: AbortSignal };
+
+export function wasSessionRetried(error: unknown): boolean {
+  return axios.isAxiosError(error) && (error.config as SessionRequest | undefined)?._retry === true;
+}
+
+async function refreshForSession(request: SessionRequest) {
+  const token = await tokenRefreshManager.refreshAccessToken();
+  if (request._session?.aborted) throw new axios.CanceledError('Session changed');
+  if (!token && !tokenRefreshManager.lastFailureWasRejection && tokenStorage.getRefreshToken()) {
+    // Don't send an unauthenticated request and refresh again on its 401.
+    throw new axios.CanceledError('Session refresh interrupted');
+  }
+  return token;
+}
+
+apiClient.interceptors.request.use(async (config: SessionRequest) => {
   // Let axios set the correct multipart/form-data header with boundary for FormData
   if (config.data instanceof FormData && config.headers) {
     delete config.headers['Content-Type'];
   }
 
-  if (!isAuthEndpoint(config.url)) {
+  if (config.url?.split('?')[0] === '/cabinet/auth/email/verify') {
+    // A guest may confirm an address. Never force a login on this public route.
+    const session = tokenStorage.sessionSignal;
+    let token = tokenStorage.getAccessToken();
+    if (!token || isTokenExpired(token)) {
+      token = tokenStorage.getRefreshToken()
+        ? await tokenRefreshManager.refreshAccessToken()
+        : null;
+    }
+    if (session.aborted) throw new axios.CanceledError('Session changed');
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+  } else if (!isAuthEndpoint(config.url, config.method)) {
+    config._session ??= tokenStorage.sessionSignal;
+    if (config._session.aborted) throw new axios.CanceledError('Session changed');
     let token = tokenStorage.getAccessToken();
 
-    if (token && isTokenExpired(token)) {
-      const newToken = await tokenRefreshManager.refreshAccessToken();
-      if (newToken) {
-        token = newToken;
-      } else if (tokenRefreshManager.lastFailureWasTransport) {
-        // Backend unreachable (not a rejected token): keep the session intact so
-        // the ServiceUnavailableScreen can auto-recover once the backend returns,
-        // instead of wiping tokens and stranding the user on /login. Let the
-        // request go out with the stale token; it will fail and be handled.
-        return config;
-      } else {
+    if (token ? isTokenExpired(token) : tokenStorage.getRefreshToken()) {
+      token = await refreshForSession(config);
+      if (!token) {
         tokenStorage.clearTokens();
         safeRedirectToLogin();
-        return config;
-      }
-    } else if (!token && tokenStorage.getRefreshToken()) {
-      const newToken = await tokenRefreshManager.refreshAccessToken();
-      if (newToken) {
-        token = newToken;
+        throw new axios.CanceledError('Session ended');
       }
     }
 
@@ -209,7 +230,8 @@ apiClient.interceptors.response.use(
     return response;
   },
   async (error: AxiosError) => {
-    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+    const originalRequest = error.config as SessionRequest;
+    if (originalRequest?._session?.aborted) return Promise.reject(error);
 
     // Transport-level failure: no HTTP response at all (backend unreachable, DNS
     // failure, connection refused, timeout). All the coded guards below need
@@ -273,21 +295,18 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry) {
       const requestUrl = originalRequest.url || '';
 
-      if (isAuthEndpoint(requestUrl)) {
+      if (isAuthEndpoint(requestUrl, originalRequest.method)) {
         return Promise.reject(error);
       }
 
       originalRequest._retry = true;
 
-      const newToken = await tokenRefreshManager.refreshAccessToken();
+      const newToken = await refreshForSession(originalRequest);
       if (newToken) {
         if (originalRequest.headers) {
           originalRequest.headers.Authorization = `Bearer ${newToken}`;
         }
         return apiClient(originalRequest);
-      } else if (tokenRefreshManager.lastFailureWasTransport) {
-        // Backend died between the 401 and the refresh: keep the session so the
-        // ServiceUnavailableScreen can recover, rather than logging the user out.
       } else {
         tokenStorage.clearTokens();
         safeRedirectToLogin();

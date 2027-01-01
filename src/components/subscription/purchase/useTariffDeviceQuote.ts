@@ -1,3 +1,4 @@
+import { tariffSelectionError } from './useTariffSelectionError';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { subscriptionApi } from '../../../api/subscription';
@@ -8,18 +9,24 @@ interface Selection {
   period_days: number;
   traffic_gb?: number;
   subscription_id?: number;
+  as_copy?: boolean;
 }
 
 interface Attempt {
   scope: string;
   id: string;
-  amount: number;
+  amount?: number;
   devices?: { selected_device_limit: number; quote_id: string };
 }
 
 export function useTariffDeviceQuote(enabled: boolean, selection: Selection, daily: boolean) {
   const userId = useAuthStore((state) => state.user?.id);
-  const owner = JSON.stringify([userId, selection.tariff_id, selection.subscription_id]);
+  const owner = JSON.stringify([
+    userId,
+    selection.tariff_id,
+    selection.subscription_id,
+    selection.as_copy === true,
+  ]);
   const [choice, setChoice] = useState<{ owner: string; devices: number }>();
   const [invalidOwner, setInvalidOwner] = useState<string>();
   const selected = choice?.owner === owner ? choice.devices : undefined;
@@ -55,11 +62,11 @@ export function useTariffDeviceQuote(enabled: boolean, selection: Selection, dai
       query.isError ||
       query.isPlaceholderData ||
       (policy?.selectable && selected === undefined));
-  // Bot v5.2.0 only persists daily checkout identity for a device-bound purchase.
+  // Daily checkout identity is only persisted for a device-bound purchase.
   const uncertainDailyWithoutDevices = uncertain && daily && !attempt.current?.devices;
   const blocked =
-    enabled &&
-    (invalidOwner === owner || uncertainDailyWithoutDevices || (!uncertain && awaitingQuote));
+    uncertainDailyWithoutDevices ||
+    (enabled && (invalidOwner === owner || (!uncertain && awaitingQuote)));
   const purchase = async (unavailable: string, changed: string) => {
     const args = [
       selection.tariff_id,
@@ -67,28 +74,33 @@ export function useTariffDeviceQuote(enabled: boolean, selection: Selection, dai
       selection.traffic_gb,
       selection.subscription_id,
     ] as const;
-    if (!enabled) return subscriptionApi.purchaseTariff(...args);
+    if (!enabled && !selection.as_copy) return subscriptionApi.purchaseTariff(...args);
     if (blocked) throw new Error(unavailable);
     let current = uncertain ? attempt.current : undefined;
     if (!current) {
-      if (!quote) throw new Error(unavailable);
-      if (!(Date.parse(quote.expires_at) > Date.now())) {
+      if (enabled && !quote) throw new Error(unavailable);
+      if (quote && !(Date.parse(quote.expires_at) > Date.now())) {
         void query.refetch();
         throw new Error(changed);
       }
       current = {
         scope,
         id: crypto.randomUUID(),
-        amount: quote.total_kopeks,
+        amount: quote?.total_kopeks,
         devices:
-          selected !== undefined && policy?.selectable
+          selected !== undefined && policy?.selectable && quote
             ? { selected_device_limit: selected, quote_id: quote.quote_id }
             : undefined,
       };
       attempt.current = current;
     }
     try {
-      const result = await subscriptionApi.purchaseTariff(...args, current.id, current.devices);
+      const result = await subscriptionApi.purchaseTariff(
+        ...args,
+        current.id,
+        current.devices,
+        ...(selection.as_copy ? ([true] as const) : ([] as const)),
+      );
       attempt.current = undefined;
       setUncertainScope(undefined);
       return result;
@@ -98,7 +110,7 @@ export function useTariffDeviceQuote(enabled: boolean, selection: Selection, dai
       else {
         attempt.current = undefined;
         setUncertainScope(undefined);
-        void query.refetch();
+        if (enabled && !tariffSelectionError(error)) void query.refetch();
       }
       throw error;
     }
@@ -113,6 +125,7 @@ export function useTariffDeviceQuote(enabled: boolean, selection: Selection, dai
     uncertain,
     awaitingQuote,
     quoteError: query.isError,
+    error: query.error,
     retryQuote: query.refetch,
     choose: (devices: number) => setChoice({ owner, devices }),
     validate: (valid: boolean) => setInvalidOwner(valid ? undefined : owner),

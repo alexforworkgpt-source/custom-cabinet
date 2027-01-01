@@ -274,3 +274,187 @@ test('keeps the current slide after the user pauses automatic rotation', async (
   await page.clock.fastForward(12000);
   await expect(carousel.getByRole('heading', { name: 'Link Telegram' })).toBeVisible();
 });
+
+const summaryPath = '/api/cabinet/raffles/summary';
+const visible = { enabled: true, has_visible: true, active_id: 2 };
+test('raffle entry in profile opens without a banner or other features', async ({ page }) => {
+  await prepareAuthenticatedPage(page, {
+    responses: { [summaryPath]: visible, '/api/cabinet/raffles': [] },
+  });
+  await page.goto('/profile');
+  const entry = page.getByRole('link', { name: 'Raffle', exact: true });
+  await expect(entry).toHaveAttribute('href', '/raffles');
+  await entry.click();
+  await expect(page.getByText('There are no raffles right now')).toBeVisible();
+});
+
+const banner = {
+  id: 2,
+  title: 'Winter prize',
+  status: 'active',
+  draw_at: '2027-01-03T10:00:00Z',
+  accrual_ends_at: '2027-01-02T10:00:00Z',
+  my_tickets: { total: 3, pending_profile: 1 },
+};
+test('raffle leads the existing five recommendations without waiting for summary', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await prepareAuthenticatedPage(page, { responses: promoResponses });
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**' + summaryPath, async (route) => {
+    await pending;
+    await route.fulfill({ json: { ...visible, banner } });
+  });
+  await page.goto('/');
+  const region = page.getByRole('region', { name: 'Recommended actions' });
+  await expect(region.getByRole('heading', { name: 'Link Telegram' })).toBeVisible();
+  release();
+  await expect(region.getByText('Winter prize')).toBeVisible();
+  await expect(region.getByText(/You have 3 tickets/)).toBeVisible();
+  await expect(region.getByRole('button', { name: 'Show slide 6 of 6' })).toBeVisible();
+  for (const [i, id] of ['raffle', 'telegram', 'tariff', 'channel', 'gift', 'earnings'].entries()) {
+    await region.getByRole('button', { name: `Show slide ${i + 1} of 6` }).click();
+    await expect(region.locator('[data-dashboard-promo-slide]')).toHaveAttribute(
+      'data-dashboard-promo-slide',
+      id,
+    );
+  }
+});
+
+test('raffle dismiss by keyboard preserves profile, ads and a new draw or status', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const data = { ...visible, banner: { ...banner } };
+  await prepareAuthenticatedPage(page, {
+    responses: { [summaryPath]: data, '/api/cabinet/raffles': [] },
+  });
+  await page.goto('/');
+  const region = page.getByRole('region', { name: 'Recommended actions' });
+  const hide = region.getByRole('button', { name: 'Hide the raffle banner' });
+  await expect(region.getByText('Winter prize')).toBeVisible();
+  await expect(region.locator('a button,button a')).toHaveCount(0);
+  await hide.focus();
+  await page.keyboard.press('Enter');
+  await expect(region.getByRole('link', { name: /Link Telegram/ })).toBeFocused();
+  await page.goto('/profile');
+  await expect(page.getByRole('link', { name: 'Raffle', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(region.getByRole('heading', { name: 'Link Telegram' })).toBeVisible();
+  await expect(hide).toHaveCount(0);
+  data.banner.status = 'frozen';
+  await page.reload();
+  await expect(region.getByText(/Numbers assigned/)).toBeVisible();
+  await hide.click();
+  data.active_id = data.banner.id = 3;
+  await page.reload();
+  await expect(hide).toBeVisible();
+});
+
+test('raffle alone is static and closing it leaves no empty carousel', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await prepareAuthenticatedPage(page, {
+    user: { ...browserTestUser, telegram_id: 12345 },
+    responses: {
+      '/api/cabinet/auth/account/linked-providers': {
+        providers: [
+          { provider: 'telegram', linked: true },
+          { provider: 'email', linked: true },
+        ],
+      },
+      [summaryPath]: { ...visible, banner },
+    },
+    responseStatuses: { '/api/cabinet/subscriptions': 503, '/api/cabinet/subscription': 503 },
+  });
+  await page.goto('/');
+  const region = page.getByRole('region', { name: 'Recommended actions' });
+  const hide = region.getByRole('button', { name: 'Hide the raffle banner' });
+  await expect(hide).toBeVisible({ timeout: 15000 });
+  await expect(region.locator('button')).toHaveCount(1);
+  await hide.click();
+  await expect(region).toHaveCount(0);
+  await expect(page.locator('main :focus')).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole('main')).toBeVisible();
+  await expect(region).toHaveCount(0);
+});
+
+test('raffle controls fit, swipe and pause without covering the sixth selector', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await prepareAuthenticatedPage(page, {
+    responses: { ...promoResponses, [summaryPath]: { ...visible, banner } },
+  });
+  await page.goto('/');
+  const region = page.getByRole('region', { name: 'Recommended actions' });
+  const pause = region.getByRole('button', { name: 'Pause automatic slide rotation' });
+  await expect(region.getByText('Winter prize')).toBeVisible();
+  await pause.click();
+  const resume = region.getByRole('button', { name: 'Resume automatic slide rotation' });
+  const last = region.getByRole('button', { name: 'Show slide 6 of 6' });
+  const right = await resume.boundingBox();
+  const bounds = await region.boundingBox();
+  const end = await last.boundingBox();
+  if (!right || !bounds || !end) throw new Error('Controls are missing');
+  expect(right.x + right.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+  expect(end.x + end.width).toBeLessThanOrEqual(right.x + 1);
+  expect(right.width).toBeGreaterThanOrEqual(32);
+  await region.dispatchEvent('touchstart', {
+    touches: [{ identifier: 1, clientX: 240, clientY: 120 }],
+  });
+  await region.dispatchEvent('touchend', {
+    changedTouches: [{ identifier: 1, clientX: 40, clientY: 120 }],
+  });
+  await expect(region.getByRole('heading', { name: 'Link Telegram' })).toBeVisible();
+  await expect(resume).toBeVisible();
+});
+
+test('raffle arriving late preserves the explicitly selected promotion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await prepareAuthenticatedPage(page, { responses: promoResponses });
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**' + summaryPath, async (route) => {
+    await pending;
+    await route.fulfill({ json: { ...visible, banner } });
+  });
+  await page.goto('/');
+  const region = page.getByRole('region', { name: 'Recommended actions' });
+  await region.getByRole('button', { name: 'Show slide 5 of 5' }).click();
+  const selected = region.getByRole('link', { name: /Earn with friends/ });
+  await expect(selected).toBeVisible();
+  release();
+  const dot = region.getByRole('button', { name: 'Show slide 6 of 6' });
+  await expect(dot).toHaveAttribute('aria-current', 'true');
+  await expect(dot).toBeFocused();
+  await expect(selected).toBeVisible();
+});
+
+test('late raffle keeps the keyboard target on the first promotion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await prepareAuthenticatedPage(page, { responses: promoResponses });
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**' + summaryPath, async (r) => {
+    await pending;
+    await r.fulfill({ json: { ...visible, banner } });
+  });
+  await page.goto('/');
+  const region = page.getByRole('region', { name: 'Recommended actions' });
+  const first = region.getByRole('link');
+  await first.focus();
+  const href = await first.getAttribute('href');
+  release();
+  await expect(region.getByRole('button', { name: 'Show slide 6 of 6' })).toBeVisible();
+  await expect(first).toHaveAttribute('href', href ?? '');
+  await expect(first).toBeFocused();
+});

@@ -1,7 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { TicketSettings } from '../../src/api/admin';
 import type { PartnerSettings } from '../../src/api/partners';
-import { browserTestUser, prepareAuthenticatedPage } from './cabinetTestHarness';
+import {
+  browserTestUser,
+  prepareAuthenticatedPage,
+  supportsBot53Features,
+} from './cabinetTestHarness';
 
 const adminIdentity = {
   ...browserTestUser,
@@ -107,17 +111,13 @@ async function expectNoHorizontalOverflow(page: Page) {
 test('the HOT Pay settings entry follows the compiled Bot contract @critical-flow', async ({
   page,
 }) => {
-  const botSha = process.env.VITE_UPSTREAM_BOT_SHA;
-  const supportsPayHot = botSha
-    ? botSha === '64beb370e6d69b23d3b651f91033f3b72e9e1f56'
-    : process.env.VITE_UPSTREAM_BOT_CONTRACT === '5.3.0';
   await prepareAdminPage(page, ['settings:read'], {
     '/api/cabinet/admin/settings': [],
   });
   await page.goto('/admin/settings');
   await page.getByRole('button', { name: /Платежи$/ }).click();
   const settingsEntry = page.getByRole('button', { name: 'HOT Pay', exact: true });
-  if (supportsPayHot) await expect(settingsEntry).toBeVisible();
+  if (supportsBot53Features) await expect(settingsEntry).toBeVisible();
   else await expect(settingsEntry).toHaveCount(0);
 });
 
@@ -257,4 +257,44 @@ test('ticket PATCH error stays explicit without a false confirmed state', async 
   expect(endpoint.patches).toHaveLength(1);
   await expectNoHorizontalOverflow(page);
   expect([...unexpectedApiRequests]).toEqual([]);
+});
+
+test('broadcast detail localizes stored full and trial labels without changing filter values @critical-flow', async ({
+  page,
+}) => {
+  await prepareAdminPage(page, ['broadcasts:read'], {
+    '/api/cabinet/admin/broadcasts/filters': {
+      filters: [{ key: 'trial', label: 'Stored trial' }],
+      tariff_filters: [],
+      custom_filters: [],
+    },
+    '/api/cabinet/admin/broadcasts/99': {
+      id: 99,
+      channel: 'telegram',
+      created_at: '2026-10-19T13:00:00Z',
+      status: 'completed',
+      progress_percent: 100,
+      total_count: 2,
+      sent_count: 2,
+      blocked_count: 0,
+      failed_count: 0,
+      audience: {
+        conditions: [
+          { field: 'subscription_type', operator: 'eq', value: 'paid', label: 'Stored paid' },
+          { field: 'subscription_type', operator: 'eq', value: 'trial', join: 'or' },
+        ],
+      },
+    },
+  });
+  await page.goto('/admin/broadcasts/99', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText(/Тип подписки.*Полная/)).toBeVisible();
+  await expect(page.getByText(/Тип подписки.*Триальная/)).toBeVisible();
+  await expect(page.getByText(/Stored (paid|trial)/)).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    )
+    .toBe(0);
 });

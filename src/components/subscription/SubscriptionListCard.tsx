@@ -12,6 +12,7 @@ import {
   XIcon,
 } from '@/components/icons';
 import type { SubscriptionListItem } from '../../types';
+import { subscriptionLabel } from '@/utils/subscriptionLabel';
 import { needsTariff, tariffSelectionPath } from '../../utils/legacySubscription';
 import { hasBot53Contract } from '@/config/upstreamBotContract';
 import { SubscriptionMirrorSelector } from '../connection/SubscriptionMirrorSelector';
@@ -76,9 +77,11 @@ function StatusBadge({
 
 export default function SubscriptionListCard({
   subscription,
+  copyId,
   onClick,
 }: {
   subscription: SubscriptionListItem;
+  copyId?: number;
   onClick: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -141,8 +144,18 @@ export default function SubscriptionListCard({
         {/* Header: tariff name + status badge + chevron */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-base font-semibold" style={{ color: g.text }}>
-              {subscription.tariff_name || t('subscription.defaultName', 'Подписка')}
+            <span
+              className={
+                copyId
+                  ? 'min-w-0 break-words text-base font-semibold'
+                  : 'truncate text-base font-semibold'
+              }
+              style={{ color: g.text }}
+            >
+              {subscriptionLabel(
+                subscription.tariff_name || t('subscription.defaultName', 'Подписка'),
+                copyId,
+              )}
             </span>
             <StatusBadge status={subscription.status} isTrial={isTrial} t={t} />
           </div>

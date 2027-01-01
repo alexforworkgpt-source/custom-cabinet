@@ -1,3 +1,6 @@
+import { getLocalizedApiErrorMessage } from '@/utils/api-error-display';
+import { usePermissionStore } from '@/store/permissions';
+import { useSettingMutations } from '@/components/admin/useSettingMutations';
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -51,26 +54,12 @@ const SETTING_I18N_MAP: Record<ChannelSettingKey, { label: string; desc: string 
 
 function GlobalSettingsSection() {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const haptic = useHaptic();
-  const notify = useNotify();
+  const { canEdit, updateSettingMutation } = useSettingMutations();
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ['admin-settings', 'CHANNEL'],
     queryFn: () => adminSettingsApi.getSettings('CHANNEL'),
-  });
-
-  const updateSettingMutation = useMutation({
-    mutationFn: ({ key, value }: { key: string; value: unknown }) =>
-      adminSettingsApi.updateSetting(key, value),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-settings', 'CHANNEL'] });
-      haptic.impact('light');
-    },
-    onError: () => {
-      haptic.notification('error');
-      notify.error(t('common.error'));
-    },
   });
 
   const getSettingByKey = (key: string): SettingDefinition | undefined =>
@@ -84,7 +73,13 @@ function GlobalSettingsSection() {
 
   const handleToggleSetting = (key: string) => {
     const current = isSettingEnabled(key);
-    updateSettingMutation.mutate({ key, value: !current });
+    updateSettingMutation.mutate(
+      { key, value: !current },
+      {
+        onSuccess: () => haptic.impact('light'),
+        onError: () => haptic.notification('error'),
+      },
+    );
   };
 
   if (isLoading) {
@@ -112,7 +107,7 @@ function GlobalSettingsSection() {
           const i18n = SETTING_I18N_MAP[key];
           const enabled = isSettingEnabled(key);
           const isUpdating = updateSettingMutation.isPending;
-          const isReadOnly = setting?.read_only ?? false;
+          const isReadOnly = !canEdit || setting?.read_only || setting?.env_locked;
 
           return (
             <div
@@ -138,12 +133,14 @@ function GlobalSettingsSection() {
 
 // Channel card component
 function ChannelCard({
+  canEdit,
   channel,
   onToggle,
   onDelete,
   onEdit,
   onUpdate,
 }: {
+  canEdit: boolean;
   channel: RequiredChannel;
   onToggle: (id: number) => void;
   onDelete: (id: number) => void;
@@ -219,6 +216,7 @@ function ChannelCard({
             </p>
           </div>
           <Toggle
+            disabled={!canEdit}
             checked={channel.disable_trial_on_leave}
             onChange={() =>
               onUpdate(channel.id, {
@@ -237,6 +235,7 @@ function ChannelCard({
             </p>
           </div>
           <Toggle
+            disabled={!canEdit}
             checked={channel.disable_paid_on_leave}
             onChange={() =>
               onUpdate(channel.id, {
@@ -248,41 +247,43 @@ function ChannelCard({
       </div>
 
       {/* Action buttons */}
-      <div className="mt-3 flex flex-wrap gap-2 border-t border-dark-700/50 pt-3">
-        <button
-          onClick={() => onEdit(channel)}
-          className="flex items-center gap-1.5 rounded-lg bg-accent-500/20 px-3 py-1.5 text-xs text-accent-400 transition-colors hover:bg-accent-500/30"
-        >
-          <EditIcon />
-          {t('admin.channelSubscriptions.edit')}
-        </button>
-
-        {channel.is_active ? (
+      {canEdit && (
+        <div className="mt-3 flex flex-wrap gap-2 border-t border-dark-700/50 pt-3">
           <button
-            onClick={() => onToggle(channel.id)}
-            className="flex items-center gap-1.5 rounded-lg bg-warning-500/20 px-3 py-1.5 text-xs text-warning-400 transition-colors hover:bg-warning-500/30"
+            onClick={() => onEdit(channel)}
+            className="flex items-center gap-1.5 rounded-lg bg-accent-500/20 px-3 py-1.5 text-xs text-accent-400 transition-colors hover:bg-accent-500/30"
           >
-            <XIcon />
-            {t('admin.channelSubscriptions.disable')}
+            <EditIcon />
+            {t('admin.channelSubscriptions.edit')}
           </button>
-        ) : (
-          <button
-            onClick={() => onToggle(channel.id)}
-            className="flex items-center gap-1.5 rounded-lg bg-success-500/20 px-3 py-1.5 text-xs text-success-400 transition-colors hover:bg-success-500/30"
-          >
-            <CheckIcon />
-            {t('admin.channelSubscriptions.enable')}
-          </button>
-        )}
 
-        <button
-          onClick={() => onDelete(channel.id)}
-          className="flex items-center gap-1.5 rounded-lg bg-error-500/20 px-3 py-1.5 text-xs text-error-400 transition-colors hover:bg-error-500/30"
-        >
-          <TrashIcon className="h-4 w-4" />
-          {t('admin.channelSubscriptions.delete')}
-        </button>
-      </div>
+          {channel.is_active ? (
+            <button
+              onClick={() => onToggle(channel.id)}
+              className="flex items-center gap-1.5 rounded-lg bg-warning-500/20 px-3 py-1.5 text-xs text-warning-400 transition-colors hover:bg-warning-500/30"
+            >
+              <XIcon />
+              {t('admin.channelSubscriptions.disable')}
+            </button>
+          ) : (
+            <button
+              onClick={() => onToggle(channel.id)}
+              className="flex items-center gap-1.5 rounded-lg bg-success-500/20 px-3 py-1.5 text-xs text-success-400 transition-colors hover:bg-success-500/30"
+            >
+              <CheckIcon />
+              {t('admin.channelSubscriptions.enable')}
+            </button>
+          )}
+
+          <button
+            onClick={() => onDelete(channel.id)}
+            className="flex items-center gap-1.5 rounded-lg bg-error-500/20 px-3 py-1.5 text-xs text-error-400 transition-colors hover:bg-error-500/30"
+          >
+            <TrashIcon className="h-4 w-4" />
+            {t('admin.channelSubscriptions.delete')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -529,16 +530,17 @@ export default function AdminChannelSubscriptions() {
     queryFn: adminChannelsApi.list,
   });
 
+  const handleError = (err: unknown) => {
+    haptic.notification('error');
+    notify.error(getLocalizedApiErrorMessage(err, t('common.error'), t));
+  };
   const toggleMutation = useMutation({
     mutationFn: (id: number) => adminChannelsApi.toggle(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-channels'] });
       haptic.impact('light');
     },
-    onError: () => {
-      haptic.notification('error');
-      notify.error(t('common.error'));
-    },
+    onError: handleError,
   });
 
   const deleteMutation = useMutation({
@@ -547,10 +549,7 @@ export default function AdminChannelSubscriptions() {
       queryClient.invalidateQueries({ queryKey: ['admin-channels'] });
       haptic.impact('medium');
     },
-    onError: () => {
-      haptic.notification('error');
-      notify.error(t('common.error'));
-    },
+    onError: handleError,
   });
 
   const createMutation = useMutation({
@@ -560,10 +559,7 @@ export default function AdminChannelSubscriptions() {
       setShowAddForm(false);
       haptic.impact('light');
     },
-    onError: () => {
-      haptic.notification('error');
-      notify.error(t('common.error'));
-    },
+    onError: handleError,
   });
 
   const updateMutation = useMutation({
@@ -574,10 +570,7 @@ export default function AdminChannelSubscriptions() {
       setEditingChannel(null);
       haptic.impact('light');
     },
-    onError: () => {
-      haptic.notification('error');
-      notify.error(t('common.error'));
-    },
+    onError: handleError,
   });
 
   const handleToggle = (id: number) => {
@@ -605,6 +598,7 @@ export default function AdminChannelSubscriptions() {
     setShowAddForm(false);
   };
 
+  const canEdit = usePermissionStore((state) => state.hasPermission('channels:edit'));
   const channels = data?.items ?? [];
 
   return (
@@ -633,7 +627,7 @@ export default function AdminChannelSubscriptions() {
           >
             <RefreshIcon />
           </button>
-          {!showAddForm && !editingChannel && (
+          {canEdit && !showAddForm && !editingChannel && (
             <button
               onClick={() => setShowAddForm(true)}
               aria-label={t('admin.channelSubscriptions.addChannel')}
@@ -650,7 +644,7 @@ export default function AdminChannelSubscriptions() {
       <GlobalSettingsSection />
 
       {/* Add form */}
-      {showAddForm && (
+      {canEdit && showAddForm && (
         <AddChannelForm
           onSubmit={handleCreate}
           onCancel={() => setShowAddForm(false)}
@@ -659,7 +653,7 @@ export default function AdminChannelSubscriptions() {
       )}
 
       {/* Edit form */}
-      {editingChannel && (
+      {canEdit && editingChannel && (
         <EditChannelForm
           channel={editingChannel}
           onSubmit={handleUpdate}
@@ -684,6 +678,7 @@ export default function AdminChannelSubscriptions() {
         <div className="space-y-3">
           {channels.map((channel: RequiredChannel) => (
             <ChannelCard
+              canEdit={canEdit}
               key={channel.id}
               channel={channel}
               onToggle={handleToggle}

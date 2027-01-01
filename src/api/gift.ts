@@ -1,3 +1,4 @@
+import type { AccountTariffChoiceAnswer } from '@/utils/tariffChoice';
 import apiClient from './client';
 
 // Types
@@ -84,6 +85,10 @@ export interface GiftPurchaseStatus {
   tariff_name: string | null;
   period_days: number | null;
   warning: string | null;
+  gift_code?: string | null;
+  bot_claim_url?: string | null;
+  cabinet_claim_url?: string | null;
+  refunded?: boolean;
 }
 
 export interface PendingGift {
@@ -106,6 +111,7 @@ export interface SentGift {
   gift_message: string | null;
   activated_by_username: string | null;
   created_at: string | null;
+  refunded?: boolean;
   /** Canonical claim artifacts. Absent on older backends and while the gift is not claimable. */
   gift_code?: string | null;
   bot_claim_url?: string | null;
@@ -162,8 +168,15 @@ export const giftApi = {
     return data;
   },
 
-  activateGiftCode: async (code: string): Promise<ActivateGiftResponse> => {
-    const { data } = await apiClient.post<ActivateGiftResponse>('/cabinet/gift/activate', { code });
+  activateGiftCode: async (
+    code: string,
+    answer?: AccountTariffChoiceAnswer,
+  ): Promise<ActivateGiftResponse> => {
+    const { data } = await apiClient.post<ActivateGiftResponse>('/cabinet/gift/activate', {
+      code,
+      ask_tariff_choice: true,
+      ...answer,
+    });
     return data;
   },
 };

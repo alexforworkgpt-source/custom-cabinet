@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type SettingDefinition, adminSettingsApi } from '../../api/adminSettings';
+import type { SettingDefinition } from '../../api/adminSettings';
+import { useSettingMutations } from './useSettingMutations';
 import { QuickToggles } from './QuickToggles';
 import { SettingsTableRow } from './SettingsTableRow';
 
@@ -26,22 +26,8 @@ export function SettingsTab({
   toggleFavorite,
 }: SettingsTabProps) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
 
-  const updateSettingMutation = useMutation({
-    mutationFn: ({ key, value }: { key: string; value: string }) =>
-      adminSettingsApi.updateSetting(key, value),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
-    },
-  });
-
-  const resetSettingMutation = useMutation({
-    mutationFn: (key: string) => adminSettingsApi.resetSetting(key),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
-    },
-  });
+  const { canEdit, updateSettingMutation, resetSettingMutation } = useSettingMutations();
 
   // Search mode: flat list of filtered results
   if (searchQuery.trim()) {
@@ -56,6 +42,7 @@ export function SettingsTab({
       <div className="overflow-hidden rounded-xl border border-dark-700/40">
         {filteredSettings.map((setting, idx) => (
           <SettingsTableRow
+            canEdit={canEdit}
             key={setting.key}
             setting={setting}
             isFavorite={isFavorite(setting.key)}
@@ -85,6 +72,7 @@ export function SettingsTab({
   return (
     <div>
       <QuickToggles
+        canEdit={canEdit}
         settings={allCategorySettings}
         onUpdate={(key, value) => updateSettingMutation.mutate({ key, value })}
         disabled={updateSettingMutation.isPending}
@@ -102,6 +90,7 @@ export function SettingsTab({
             <div className="overflow-hidden rounded-xl border border-dark-700/40">
               {category.settings.map((setting, idx) => (
                 <SettingsTableRow
+                  canEdit={canEdit}
                   key={setting.key}
                   setting={setting}
                   isFavorite={isFavorite(setting.key)}

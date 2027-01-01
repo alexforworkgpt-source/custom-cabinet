@@ -1,3 +1,4 @@
+import { usePermissionStore } from '@/store/permissions';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -54,6 +55,7 @@ export default function AdminBroadcastDetail() {
   const queryClient = useQueryClient();
   const { id } = useParams<{ id: string }>();
 
+  const canSend = usePermissionStore((state) => state.hasPermission('broadcasts:send'));
   const broadcastId = id ? parseInt(id, 10) : null;
 
   // Fetch broadcast details
@@ -138,7 +140,7 @@ export default function AdminBroadcastDetail() {
         <div className="flex items-center gap-3">
           <AdminBackButton to="/admin/broadcasts" />
           <div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-xl font-bold text-dark-100">
                 {t('admin.broadcasts.detail')} #{broadcast.id}
               </h1>
@@ -179,15 +181,19 @@ export default function AdminBroadcastDetail() {
                 ...(audienceFilters?.tariff_filters || []),
                 ...(audienceFilters?.custom_filters || []),
               ];
+              const subscriptionType =
+                condition.field === 'subscription_type' &&
+                (condition.value === 'paid' || condition.value === 'trial')
+                  ? t(`admin.broadcasts.atomic.${condition.value}`)
+                  : undefined;
               const label =
+                subscriptionType ||
                 condition.label ||
                 filters.find((filter) => filter.key === condition.value)?.label ||
                 (
                   {
                     active: t('admin.broadcasts.atomic.active', 'Активна'),
                     expired: t('admin.broadcasts.atomic.expired', 'Истекла'),
-                    trial: t('admin.broadcasts.atomic.trial', 'Триальная'),
-                    paid: t('admin.broadcasts.atomic.paid', 'Оплаченная'),
                     zero: '0 ГБ',
                     yes: t('common.yes', 'Да'),
                     no: t('common.no', 'Нет'),
@@ -355,7 +361,7 @@ export default function AdminBroadcastDetail() {
       </div>
 
       {/* Stop button */}
-      {isRunning && broadcast.status !== 'cancelling' && (
+      {canSend && isRunning && broadcast.status !== 'cancelling' && (
         <button
           onClick={() => stopMutation.mutate(broadcast.id)}
           disabled={stopMutation.isPending}

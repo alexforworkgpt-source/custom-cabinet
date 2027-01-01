@@ -1,3 +1,4 @@
+import { WithdrawalBadges } from '@/components/admin/WithdrawalBadges';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -122,7 +123,7 @@ export default function AdminWithdrawals() {
                           : item.first_name || `#${item.user_id}`}
                       </span>
                       <span className="font-semibold text-dark-100">
-                        {formatWithCurrency(item.amount_kopeks / 100, 0)}
+                        {formatWithCurrency(item.amount_kopeks / 100)}
                       </span>
                     </div>
 
@@ -146,6 +147,7 @@ export default function AdminWithdrawals() {
                         {t(`admin.withdrawals.detail.riskLevel.${item.risk_level}`)}
                       </span>
 
+                      <WithdrawalBadges item={item} />
                       <span className="text-xs text-dark-500">{formatDate(item.created_at)}</span>
                     </div>
                   </div>

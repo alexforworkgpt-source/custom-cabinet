@@ -7,6 +7,9 @@ export interface WithdrawalBalanceResponse {
   referral_spent: number;
   withdrawn: number;
   pending: number;
+  pending_held?: number;
+  maturing_kopeks?: number;
+  earning_hold_days?: number;
   available_referral: number;
   available_total: number;
   only_referral_mode: boolean;
@@ -23,6 +26,8 @@ export interface WithdrawalCreateRequest {
 }
 
 export interface WithdrawalItem {
+  is_amount_held?: boolean;
+  is_hold_released?: boolean;
   id: number;
   amount_kopeks: number;
   amount_rubles: number;
@@ -47,6 +52,9 @@ export interface WithdrawalCreateResponse {
 // ==================== Admin-facing types ====================
 
 export interface AdminWithdrawalItem {
+  is_amount_held?: boolean;
+  is_hold_released?: boolean;
+  requires_risk_confirmation?: boolean;
   id: number;
   user_id: number;
   username: string | null;
@@ -71,6 +79,10 @@ export interface AdminWithdrawalListResponse {
 }
 
 export interface AdminWithdrawalDetailResponse {
+  is_amount_held?: boolean;
+  is_hold_released?: boolean;
+  requires_risk_confirmation?: boolean;
+  risk_confirm_threshold?: number;
   id: number;
   user_id: number;
   username: string | null;
@@ -139,8 +151,11 @@ export const withdrawalApi = {
     return response.data;
   },
 
-  approve: async (withdrawalId: number, comment?: string): Promise<void> => {
-    await apiClient.post(`/cabinet/admin/withdrawals/${withdrawalId}/approve`, { comment });
+  approve: async (withdrawalId: number, comment?: string, confirmRisk = false): Promise<void> => {
+    await apiClient.post(`/cabinet/admin/withdrawals/${withdrawalId}/approve`, {
+      comment,
+      ...(confirmRisk ? { confirm_risk: true } : {}),
+    });
   },
 
   reject: async (withdrawalId: number, comment?: string): Promise<void> => {

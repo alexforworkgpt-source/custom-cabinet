@@ -188,7 +188,11 @@ test('shows one empty state on mobile Support when there are no tickets', async 
   await page.goto('/support');
 
   const noTickets = page.getByText('No tickets yet', { exact: true });
-  const selectTicket = page.getByText('Select a ticket or create a new one', { exact: true });
+  const hint = 'Select a ticket or create a new one';
+  await expect(
+    page.locator('.cabinet-page-hero--support').getByText(hint, { exact: true }),
+  ).toBeVisible();
+  const selectTicket = page.locator('div').and(page.getByText(hint, { exact: true }));
   await expect(noTickets).toBeVisible();
 
   if ((page.viewportSize()?.width ?? 1280) < 768) {

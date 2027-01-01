@@ -4,15 +4,23 @@ import { cn } from '../../lib/utils';
 import { formatSettingKey } from './utils';
 
 interface QuickTogglesProps {
+  canEdit: boolean;
   settings: SettingDefinition[];
   onUpdate: (key: string, value: string) => void;
   disabled?: boolean;
   className?: string;
 }
 
-export function QuickToggles({ settings, onUpdate, disabled, className }: QuickTogglesProps) {
+export function QuickToggles({
+  canEdit,
+  settings,
+  onUpdate,
+  disabled,
+  className,
+}: QuickTogglesProps) {
   const { t } = useTranslation();
 
+  if (!canEdit) return null;
   const booleanSettings = settings.filter(
     (s) => s.type === 'bool' && !s.read_only && !s.env_locked,
   );

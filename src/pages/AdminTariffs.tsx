@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router';
+import { usePermissionStore } from '@/store/permissions';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { tariffsApi, type TariffListItem } from '../api/tariffs';
@@ -38,8 +39,8 @@ import {
 
 interface SortableTariffCardProps {
   tariff: TariffListItem;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
   onToggle: () => void;
   onToggleTrial: () => void;
 }
@@ -53,6 +54,7 @@ function SortableTariffCard({
 }: SortableTariffCardProps) {
   const { t } = useTranslation();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    disabled: !onEdit,
     id: tariff.id,
   });
 
@@ -76,14 +78,16 @@ function SortableTariffCard({
       }`}
     >
       <div className="flex gap-3">
-        <button
-          {...attributes}
-          {...listeners}
-          className="mt-1 flex-shrink-0 cursor-grab touch-none rounded-lg p-2.5 text-dark-500 hover:bg-dark-700/50 hover:text-dark-300 active:cursor-grabbing sm:p-1.5"
-          title={t('admin.tariffs.dragToReorder')}
-        >
-          <GripIcon />
-        </button>
+        {onEdit && (
+          <button
+            {...attributes}
+            {...listeners}
+            className="mt-1 flex-shrink-0 cursor-grab touch-none rounded-lg p-2.5 text-dark-500 hover:bg-dark-700/50 hover:text-dark-300 active:cursor-grabbing sm:p-1.5"
+            title={t('admin.tariffs.dragToReorder')}
+          >
+            <GripIcon />
+          </button>
+        )}
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
@@ -145,47 +149,55 @@ function SortableTariffCard({
             </div>
 
             <div className="flex items-center gap-2 sm:flex-shrink-0">
-              <button
-                onClick={onToggle}
-                className={`rounded-lg p-2 transition-colors ${
-                  tariff.is_active
-                    ? 'bg-success-500/20 text-success-400 hover:bg-success-500/30'
-                    : 'bg-dark-700 text-dark-400 hover:bg-dark-600'
-                }`}
-                title={
-                  tariff.is_active ? t('admin.tariffs.deactivate') : t('admin.tariffs.activate')
-                }
-              >
-                {tariff.is_active ? <CheckIcon /> : <XIcon />}
-              </button>
+              {onEdit && (
+                <button
+                  onClick={onToggle}
+                  className={`rounded-lg p-2 transition-colors ${
+                    tariff.is_active
+                      ? 'bg-success-500/20 text-success-400 hover:bg-success-500/30'
+                      : 'bg-dark-700 text-dark-400 hover:bg-dark-600'
+                  }`}
+                  title={
+                    tariff.is_active ? t('admin.tariffs.deactivate') : t('admin.tariffs.activate')
+                  }
+                >
+                  {tariff.is_active ? <CheckIcon /> : <XIcon />}
+                </button>
+              )}
 
-              <button
-                onClick={onToggleTrial}
-                className={`rounded-lg p-2 transition-colors ${
-                  tariff.is_trial_available
-                    ? 'bg-accent-500/20 text-accent-400 hover:bg-accent-500/30'
-                    : 'bg-dark-700 text-dark-400 hover:bg-dark-600'
-                }`}
-                title={t('admin.tariffs.toggleTrial')}
-              >
-                <GiftIcon />
-              </button>
+              {onEdit && (
+                <button
+                  onClick={onToggleTrial}
+                  className={`rounded-lg p-2 transition-colors ${
+                    tariff.is_trial_available
+                      ? 'bg-accent-500/20 text-accent-400 hover:bg-accent-500/30'
+                      : 'bg-dark-700 text-dark-400 hover:bg-dark-600'
+                  }`}
+                  title={t('admin.tariffs.toggleTrial')}
+                >
+                  <GiftIcon />
+                </button>
+              )}
 
-              <button
-                onClick={onEdit}
-                className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100"
-                title={t('admin.tariffs.edit')}
-              >
-                <EditIcon />
-              </button>
+              {onEdit && (
+                <button
+                  onClick={onEdit}
+                  className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100"
+                  title={t('admin.tariffs.edit')}
+                >
+                  <EditIcon />
+                </button>
+              )}
 
-              <button
-                onClick={onDelete}
-                className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-error-500/20 hover:text-error-400"
-                title={t('admin.tariffs.delete')}
-              >
-                <TrashIcon className="h-4 w-4" />
-              </button>
+              {onDelete && (
+                <button
+                  onClick={onDelete}
+                  className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-error-500/20 hover:text-error-400"
+                  title={t('admin.tariffs.delete')}
+                >
+                  <TrashIcon className="h-4 w-4" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -197,6 +209,9 @@ function SortableTariffCard({
 // ============ Main Page ============
 
 export default function AdminTariffs() {
+  const canDelete = usePermissionStore((state) => state.hasPermission('tariffs:delete'));
+  const canCreate = usePermissionStore((state) => state.hasPermission('tariffs:create'));
+  const canEdit = usePermissionStore((state) => state.hasPermission('tariffs:edit'));
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -321,7 +336,7 @@ export default function AdminTariffs() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {orderChanged && (
+          {canEdit && orderChanged && (
             <button
               onClick={handleSaveOrder}
               disabled={saveOrderMutation.isPending}
@@ -335,21 +350,25 @@ export default function AdminTariffs() {
               {t('admin.tariffs.saveOrder')}
             </button>
           )}
-          <button
-            onClick={() => navigate('/admin/tariffs/create')}
-            className="flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600"
-          >
-            <PlusIcon />
-            {t('admin.tariffs.create')}
-          </button>
+          {canCreate && (
+            <button
+              onClick={() => navigate('/admin/tariffs/create')}
+              className="flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600"
+            >
+              <PlusIcon />
+              {t('admin.tariffs.create')}
+            </button>
+          )}
         </div>
       </div>
 
       {/* Drag hint */}
-      <div className="mb-4 flex items-center gap-2 text-sm text-dark-500">
-        <GripIcon />
-        {t('admin.tariffs.dragToReorder')}
-      </div>
+      {canEdit && (
+        <div className="mb-4 flex items-center gap-2 text-sm text-dark-500">
+          <GripIcon />
+          {t('admin.tariffs.dragToReorder')}
+        </div>
+      )}
 
       {/* Tariffs List */}
       {isLoading ? (
@@ -371,8 +390,8 @@ export default function AdminTariffs() {
                 <SortableTariffCard
                   key={tariff.id}
                   tariff={tariff}
-                  onEdit={() => navigate(`/admin/tariffs/${tariff.id}/edit`)}
-                  onDelete={() => handleDelete(tariff)}
+                  onEdit={canEdit ? () => navigate(`/admin/tariffs/${tariff.id}/edit`) : undefined}
+                  onDelete={canDelete ? () => handleDelete(tariff) : undefined}
                   onToggle={() => toggleMutation.mutate(tariff.id)}
                   onToggleTrial={() => toggleTrialMutation.mutate(tariff.id)}
                 />

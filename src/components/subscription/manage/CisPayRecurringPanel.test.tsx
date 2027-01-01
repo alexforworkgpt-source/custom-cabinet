@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CisPayRecurringPanel } from './CisPayRecurringPanel';
@@ -157,4 +158,40 @@ it('explains that balance autopay must be disabled before bank setup', async () 
   expect((await screen.findByRole('alert')).textContent).toBe(
     'subscription.cispayRecurring.errors.balanceAutopay',
   );
+});
+
+it('does not confirm a late CisPay quote from the previous copy selection', async () => {
+  let release!: (value: unknown) => void;
+  api.quoteCisPayRecurring.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  function Picker() {
+    const [copy, setCopy] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setCopy(false)}>
+          Change selection
+        </button>
+        <CisPayPurchaseButton tariffId={3} asCopy={copy} periodDays={30} />
+      </>
+    );
+  }
+  mount(<Picker />);
+  fireEvent.click(screen.getByText('subscription.cispayRecurring.choose'));
+  await waitFor(() => expect(api.quoteCisPayRecurring).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByText('Change selection'));
+  await act(async () => {
+    release({
+      quote_id: 'old-copy',
+      amount_kopeks: 12300,
+      period_days: 30,
+      expires_at: new Date(Date.now() + 300000).toISOString(),
+    });
+  });
+  await screen.findByText('subscription.cispayRecurring.choose');
+  expect(screen.queryByText('subscription.cispayRecurring.confirm')).toBeNull();
+  expect(api.purchaseCisPayRecurring).not.toHaveBeenCalled();
 });

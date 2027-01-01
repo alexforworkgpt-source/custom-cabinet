@@ -1,15 +1,19 @@
 import { useTranslation } from 'react-i18next';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { infoApi } from '@/api/info';
+import { infoApi, type LanguageInfo } from '@/api/info';
 import { ChevronDownIcon } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 interface LanguageSwitcherProps {
+  languages?: readonly LanguageInfo[];
   variant?: 'default' | 'profile';
 }
 
-export default function LanguageSwitcher({ variant = 'default' }: LanguageSwitcherProps) {
+export default function LanguageSwitcher({
+  variant = 'default',
+  languages,
+}: LanguageSwitcherProps) {
   const { i18n, t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -22,9 +26,10 @@ export default function LanguageSwitcher({ variant = 'default' }: LanguageSwitch
   const { data } = useQuery({
     queryKey: ['languages'],
     queryFn: infoApi.getLanguages,
+    enabled: !languages,
     staleTime: 1000 * 60 * 5,
   });
-  const availableLanguages = data?.languages ?? [];
+  const availableLanguages = languages ?? data?.languages ?? [];
 
   const currentLang = availableLanguages.find((l) => l.code === i18n.language) ||
     availableLanguages[0] || { code: 'ru', name: 'RU', flag: '🇷🇺' };

@@ -1,3 +1,4 @@
+import { useRaffleSummary } from './useRaffleSummary';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/auth';
@@ -32,6 +33,7 @@ function readFlagsCache(): CachedFlags {
 export function useFeatureFlags() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const cached = readFlagsCache();
+  const raffleSummary = useRaffleSummary();
 
   const { data: referralTerms, isFetched: referralReady } = useQuery({
     queryKey: ['referral-terms'],
@@ -97,5 +99,5 @@ export function useFeatureFlags() {
     flags.giftEnabled,
   ]);
 
-  return { ...flags, referralReady, giftReady };
+  return { ...flags, referralReady, giftReady, raffleSummary, hasRaffles: !!raffleSummary };
 }

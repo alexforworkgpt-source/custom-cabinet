@@ -4,8 +4,12 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
+import { hasBot54Contract } from '@/config/upstreamBotContract';
+import type { GiftClaimSource } from '@/utils/giftShare';
 import { giftApi } from '../api/gift';
-import { brandingApi, type TelegramWidgetConfig } from '../api/branding';
+import { GiftShareUnavailable } from '@/components/subscription/GiftShareUnavailable';
+import { GiftShareFields } from '@/components/subscription/GiftShareFields';
+import { useGiftShare } from '@/hooks/useGiftShare';
 import { Spinner } from '@/components/ui/Spinner';
 import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { AnimatedCrossmark } from '@/components/ui/AnimatedCrossmark';
@@ -45,11 +49,15 @@ function PendingState() {
 }
 
 function CodeOnlySuccessState({
-  purchaseToken,
+  gift,
+  refresh,
+  busy,
   tariffName,
   periodDays,
 }: {
-  purchaseToken: string;
+  refresh: () => void;
+  busy: boolean;
+  gift: GiftClaimSource;
   tariffName: string | null;
   periodDays: number | null;
 }) {
@@ -57,35 +65,8 @@ function CodeOnlySuccessState({
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
 
-  // Bot username comes from the runtime branding config; the build-time env var
-  // is only a fallback. Otherwise the "activate via bot" line silently vanishes
-  // on deployments that don't set VITE_TELEGRAM_BOT_USERNAME at build time.
-  const { data: widgetConfig } = useQuery<TelegramWidgetConfig>({
-    queryKey: ['telegram-widget-config'],
-    queryFn: brandingApi.getTelegramWidgetConfig,
-    staleTime: 60000,
-  });
-  const botUsername =
-    widgetConfig?.bot_username || import.meta.env.VITE_TELEGRAM_BOT_USERNAME || '';
-
-  const shortCode = purchaseToken.slice(0, 12);
-  const giftCode = `GIFT-${shortCode}`;
-  // Telegram forwards the start parameter to the bot verbatim (no URL-decoding),
-  // and "_" is a valid start-param char — so use a literal "GIFT_" prefix to
-  // match the bot's `start_parameter.startswith('GIFT_')` handler. Encoding the
-  // underscore as %5F made the bot receive "GIFT%5F…" and silently fail.
-  const botLink = botUsername ? `https://t.me/${botUsername}?start=GIFT_${shortCode}` : null;
-  const cabinetLink = `${window.location.origin}/gift?tab=activate&code=${encodeURIComponent(shortCode)}`;
-
-  const fullMessage = [
-    t('gift.shareText', 'I have a gift for you! Activate it here:'),
-    '',
-    botLink ? `${t('gift.shareModalActivateVia', 'Activate via bot:')} ${botLink}` : null,
-    `${t('gift.shareModalActivateViaCabinet', 'Or via website:')} ${cabinetLink}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
-
+  const { code: giftCode, botLink, cabinetLink, message: fullMessage } = useGiftShare(gift);
+  const qrLink = botLink ?? cabinetLink;
   const handleCopy = async () => {
     try {
       await copyToClipboard(fullMessage);
@@ -106,7 +87,7 @@ function CodeOnlySuccessState({
 
       <div>
         <h1 className="text-xl font-bold text-dark-50">
-          {t('gift.codeReadyTitle', 'Gift code is ready!')}
+          {t(giftCode ? 'gift.codeReadyTitle' : 'landing.giftLink.title')}
         </h1>
         {tariffName && periodDays !== null && (
           <p className="mt-1 text-sm text-dark-300">
@@ -115,72 +96,49 @@ function CodeOnlySuccessState({
         )}
       </div>
 
-      {/* Gift code display */}
-      <div className="w-full rounded-xl border border-accent-500/20 bg-accent-500/5 p-4">
-        <p className="mb-1 text-xs font-medium uppercase tracking-wider text-dark-400">
-          {t('gift.codeLabel', 'Gift code')}
-        </p>
-        <p className="select-all font-mono text-lg font-bold text-accent-400">{giftCode}</p>
-      </div>
-
-      {/* QR — получателю проще отсканировать, чем копировать ссылку.
+      {!giftCode && !qrLink ? (
+        <GiftShareUnavailable refresh={refresh} busy={busy} />
+      ) : (
+        <>
+          <GiftShareFields code={giftCode} botLink={botLink} cabinetLink={cabinetLink} />
+          {/* QR — получателю проще отсканировать, чем копировать ссылку.
           Кодируем bot-ссылку, если она есть: активация в боте — основной путь,
           иначе ссылку кабинета. */}
-      <div className="flex w-full flex-col items-center gap-2 rounded-xl border border-dark-700/30 bg-white p-4">
-        <QRCodeSVG value={botLink ?? cabinetLink} size={180} level="M" includeMargin={false} />
-      </div>
-      <p className="-mt-3 text-xs text-dark-400">{t('gift.qrHint', 'Scan to activate the gift')}</p>
-
-      {/* Share message preview */}
-      <div className="w-full rounded-xl border border-dark-700/30 bg-dark-800/40 p-4 text-left">
-        <p className="mb-3 text-sm font-medium text-dark-100">
-          {t('gift.shareText', 'I have a gift for you! Activate it here:')}
-        </p>
-
-        {botLink && (
-          <div className="mb-2">
-            <p className="mb-1 text-xs font-medium text-dark-400">
-              {t('gift.shareModalActivateVia', 'Activate via bot:')}
-            </p>
-            <p className="truncate rounded-lg bg-dark-900/60 px-3 py-2 text-sm text-accent-400">
-              {botLink}
-            </p>
-          </div>
-        )}
-
-        <div>
-          <p className="mb-1 text-xs font-medium text-dark-400">
-            {t('gift.shareModalActivateViaCabinet', 'Or via website:')}
-          </p>
-          <p className="truncate rounded-lg bg-dark-900/60 px-3 py-2 text-sm text-accent-400">
-            {cabinetLink}
-          </p>
-        </div>
-      </div>
-
-      {/* Copy button */}
-      <button
-        type="button"
-        onClick={handleCopy}
-        className={cn(
-          'flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all duration-200 active:scale-[0.98]',
-          copied
-            ? 'bg-success-500/20 text-success-400'
-            : 'bg-accent-500 text-on-accent shadow-lg shadow-accent-500/25 hover:bg-accent-400',
-        )}
-      >
-        {copied ? (
-          <>
-            <CheckIcon className="h-4 w-4" />
-            {t('common.copied', 'Copied!')}
-          </>
-        ) : (
-          <>
-            <CopyIcon className="h-4 w-4" />
-            {t('gift.copyMessage', 'Copy message')}
-          </>
-        )}
-      </button>
+          {qrLink && (
+            <>
+              <div className="flex w-full flex-col items-center gap-2 rounded-xl border border-dark-700/30 bg-white p-4">
+                <QRCodeSVG value={qrLink} size={180} level="M" includeMargin={false} />
+              </div>
+              <p className="-mt-3 text-xs text-dark-400">
+                {t('gift.qrHint', 'Scan to activate the gift')}
+              </p>
+            </>
+          )}
+          {/* Copy button */}
+          <button
+            type="button"
+            onClick={handleCopy}
+            className={cn(
+              'flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all duration-200 active:scale-[0.98]',
+              copied
+                ? 'bg-success-500/20 text-success-400'
+                : 'bg-accent-500 text-on-accent shadow-lg shadow-accent-500/25 hover:bg-accent-400',
+            )}
+          >
+            {copied ? (
+              <>
+                <CheckIcon className="h-4 w-4" />
+                {t('common.copied', 'Copied!')}
+              </>
+            ) : (
+              <>
+                <CopyIcon className="h-4 w-4" />
+                {t('gift.copyMessage', 'Copy message')}
+              </>
+            )}
+          </button>
+        </>
+      )}
 
       <button
         type="button"
@@ -321,7 +279,7 @@ function PendingActivationState({
   );
 }
 
-function FailedState() {
+function FailedState({ refunded = false }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
 
@@ -335,10 +293,12 @@ function FailedState() {
 
       <div>
         <h1 className="text-xl font-bold text-dark-50">
-          {t('gift.failedTitle', 'Something went wrong')}
+          {refunded ? t('landing.purchaseRefunded') : t('gift.failedTitle', 'Something went wrong')}
         </h1>
         <p className="mt-2 text-sm text-dark-400">
-          {t('gift.failedDesc', 'Your gift could not be processed. Please try again.')}
+          {refunded
+            ? t('apiErrors.purchaseRefunded')
+            : t('gift.failedDesc', 'Your gift could not be processed. Please try again.')}
         </p>
       </div>
 
@@ -347,7 +307,7 @@ function FailedState() {
         onClick={() => navigate('/gift')}
         className="flex w-full items-center justify-center rounded-xl bg-accent-500 px-6 py-3 text-sm font-medium text-on-accent transition-colors hover:bg-accent-400"
       >
-        {t('gift.tryAgain', 'Try again')}
+        {refunded ? t('gift.backToGift') : t('gift.tryAgain', 'Try again')}
       </button>
     </motion.div>
   );
@@ -473,6 +433,7 @@ export default function GiftResult() {
   const {
     data: status,
     isError,
+    isFetching,
     refetch,
   } = useQuery({
     queryKey: ['gift-status', token],
@@ -486,6 +447,7 @@ export default function GiftResult() {
       if (isBalanceMode) return false;
 
       const d = query.state.data;
+      if (d?.refunded) return false;
       const s = d?.status;
       if (s === 'delivered' || s === 'failed' || s === 'pending_activation' || s === 'expired')
         return false;
@@ -512,7 +474,9 @@ export default function GiftResult() {
 
   const purchaseToken = status?.purchase_token;
   const isClaimablePaid =
-    status?.status === 'paid' && status?.is_claimable && purchaseToken != null;
+    status?.status === 'paid' &&
+    status.is_claimable &&
+    (hasBot54Contract() || purchaseToken != null);
   const isDelivered = status?.status === 'delivered';
   const isPendingActivation = status?.status === 'pending_activation';
   const isFailed = status?.status === 'failed' || status?.status === 'expired';
@@ -533,11 +497,15 @@ export default function GiftResult() {
         >
           {!token ? (
             <NoTokenState />
+          ) : status?.refunded ? (
+            <FailedState refunded />
           ) : isError ? (
             <PollErrorState />
-          ) : isClaimablePaid && purchaseToken != null ? (
+          ) : isClaimablePaid ? (
             <CodeOnlySuccessState
-              purchaseToken={purchaseToken}
+              refresh={() => void refetch()}
+              busy={isFetching}
+              gift={{ ...status, token: purchaseToken }}
               tariffName={status.tariff_name}
               periodDays={status.period_days}
             />

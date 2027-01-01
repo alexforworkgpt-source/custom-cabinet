@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { useAuthStore } from '../store/auth';
 import { WebSocketContext, type MessageHandler, type WSMessage } from './WebSocketContext';
 import { WS } from '../config/constants';
+import { isTokenExpired, tokenRefreshManager, tokenStorage } from '../utils/token';
 
 // Re-export for backward compatibility
 export type { WSMessage } from './WebSocketContext';
@@ -36,17 +37,19 @@ function buildWebSocketUrl(accessToken: string): string {
 export function WebSocketProvider({ children }: { children: React.ReactNode }) {
   const accessToken = useAuthStore((state) => state.accessToken);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const generationRef = useRef(0);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const reconnectAttemptsRef = useRef(0);
-  const maxReconnectAttempts = WS.MAX_RECONNECT_ATTEMPTS;
+  const authRetryUsedRef = useRef(false);
 
   // Store message handlers
   const handlersRef = useRef<Set<MessageHandler>>(new Set());
 
   const cleanup = useCallback(() => {
+    generationRef.current++;
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
@@ -56,120 +59,146 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
       pingIntervalRef.current = null;
     }
     if (wsRef.current) {
-      wsRef.current.close();
+      const socket = wsRef.current;
       wsRef.current = null;
+      socket.close();
     }
   }, []);
 
-  const connect = useCallback(() => {
-    if (!accessToken || !isAuthenticated) {
-      return;
-    }
+  const connect = useCallback(
+    async (forceRefresh = false) => {
+      if (!accessToken || !isAuthenticated) {
+        return;
+      }
 
-    // Don't reconnect if already connected
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      return;
-    }
+      // Don't reconnect if already connected
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        return;
+      }
 
-    cleanup();
+      cleanup();
+      const generation = generationRef.current;
 
-    const wsUrl = buildWebSocketUrl(accessToken);
-
-    try {
-      const ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        if (isDev) console.log('[WS] Connected');
-        setIsConnected(true);
-        reconnectAttemptsRef.current = 0;
-
-        // Setup ping interval (every 25 seconds)
-        pingIntervalRef.current = setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ping' }));
-          }
-        }, WS.PING_INTERVAL_MS);
+      const scheduleReconnect = () => {
+        if (reconnectAttemptsRef.current >= WS.MAX_RECONNECT_ATTEMPTS) return;
+        const delay = Math.min(1000 * 2 ** reconnectAttemptsRef.current, WS.MAX_RECONNECT_DELAY_MS);
+        reconnectTimeoutRef.current = setTimeout(() => {
+          reconnectAttemptsRef.current++;
+          void connect();
+        }, delay);
       };
 
-      ws.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data);
-          if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') {
-            if (isDev) console.warn('[WS] Invalid message format:', parsed);
-            return;
-          }
-          const message = parsed as WSMessage;
+      const current = tokenStorage.getAccessToken() ?? accessToken;
+      const canRefresh = Boolean(tokenStorage.getRefreshToken());
+      if (forceRefresh && !canRefresh) return;
+      const token =
+        canRefresh &&
+        (forceRefresh || tokenRefreshManager.isRefreshInProgress || isTokenExpired(current))
+          ? await tokenRefreshManager.refreshAccessToken().catch(() => null)
+          : current;
+      if (generation !== generationRef.current) return;
+      if (!token) {
+        if (!tokenRefreshManager.lastFailureWasRejection) scheduleReconnect();
+        return;
+      }
+      const wsUrl = buildWebSocketUrl(token);
 
-          // Ignore pong messages
-          if (message.type === 'pong' || message.type === 'connected') {
-            return;
-          }
+      try {
+        const ws = new WebSocket(wsUrl);
+        wsRef.current = ws;
 
-          // Notify all subscribers
-          handlersRef.current.forEach((handler) => {
-            try {
-              handler(message);
-            } catch (e) {
-              if (isDev) console.error('[WS] Handler error:', e);
+        ws.onopen = () => {
+          if (wsRef.current !== ws) return;
+          if (isDev) console.log('[WS] Connected');
+          setIsConnected(true);
+
+          // Setup ping interval (every 25 seconds)
+          pingIntervalRef.current = setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: 'ping' }));
             }
-          });
-        } catch (e) {
-          if (isDev) console.error('[WS] Failed to parse message:', e);
-        }
-      };
+          }, WS.PING_INTERVAL_MS);
+        };
 
-      ws.onclose = (event) => {
-        if (isDev) console.log('[WS] Disconnected:', event.code, event.reason);
-        setIsConnected(false);
+        ws.onmessage = (event) => {
+          if (wsRef.current !== ws) return;
+          try {
+            const parsed = JSON.parse(event.data);
+            if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') {
+              if (isDev) console.warn('[WS] Invalid message format');
+              return;
+            }
+            const message = parsed as WSMessage;
 
-        if (pingIntervalRef.current) {
-          clearInterval(pingIntervalRef.current);
-          pingIntervalRef.current = null;
-        }
+            // Opening the socket precedes authorization. Only this message resets both limits.
+            if (message.type === 'connected') {
+              reconnectAttemptsRef.current = 0;
+              authRetryUsedRef.current = false;
+              return;
+            }
+            if (message.type === 'pong') return;
 
-        // Don't reconnect on auth failures (1008 = Policy Violation / invalid token)
-        if (event.code === 1008) {
-          if (isDev) console.log('[WS] Auth rejected, not reconnecting');
-          return;
-        }
+            // Notify all subscribers
+            handlersRef.current.forEach((handler) => {
+              try {
+                handler(message);
+              } catch {
+                if (isDev) console.error('[WS] Handler error');
+              }
+            });
+          } catch {
+            if (isDev) console.error('[WS] Failed to parse message');
+          }
+        };
 
-        // Attempt to reconnect if not closed intentionally
-        if (event.code !== 1000 && reconnectAttemptsRef.current < maxReconnectAttempts) {
-          const delay = Math.min(
-            1000 * 2 ** reconnectAttemptsRef.current,
-            WS.MAX_RECONNECT_DELAY_MS,
-          );
-          if (isDev)
-            console.log(
-              `[WS] Reconnecting in ${delay}ms (attempt ${reconnectAttemptsRef.current + 1})`,
-            );
+        ws.onclose = (event) => {
+          if (wsRef.current !== ws) return;
+          wsRef.current = null;
+          if (isDev) console.log('[WS] Disconnected:', event.code);
+          setIsConnected(false);
 
-          reconnectTimeoutRef.current = setTimeout(() => {
-            reconnectAttemptsRef.current++;
-            connect();
-          }, delay);
-        }
-      };
+          if (pingIntervalRef.current) {
+            clearInterval(pingIntervalRef.current);
+            pingIntervalRef.current = null;
+          }
 
-      ws.onerror = (error) => {
-        if (isDev) console.error('[WS] Error:', error);
-      };
-    } catch (e) {
-      if (isDev) console.error('[WS] Failed to connect:', e);
-    }
-  }, [accessToken, isAuthenticated, cleanup]);
+          if (event.code === 1008 && !authRetryUsedRef.current) {
+            authRetryUsedRef.current = true;
+            void connect(true);
+            return;
+          }
+
+          if (event.code !== 1000) scheduleReconnect();
+        };
+
+        ws.onerror = () => {
+          if (isDev) console.error('[WS] Error');
+        };
+      } catch {
+        if (isDev) console.error('[WS] Failed to connect');
+      }
+    },
+    [accessToken, isAuthenticated, cleanup],
+  );
 
   // Connect when authenticated
   useEffect(() => {
-    if (isAuthenticated && accessToken) {
-      connect();
-    } else {
+    setIsConnected(false);
+    if (!isAuthenticated || !accessToken) return;
+    const signal = tokenStorage.sessionSignal;
+    const disconnect = () => {
       cleanup();
       setIsConnected(false);
-    }
+    };
+    signal.addEventListener('abort', disconnect);
+    reconnectAttemptsRef.current = 0;
+    authRetryUsedRef.current = false;
+    void connect();
 
-    return cleanup;
+    return () => {
+      signal.removeEventListener('abort', disconnect);
+      cleanup();
+    };
   }, [isAuthenticated, accessToken, connect, cleanup]);
 
   // Subscribe function for components

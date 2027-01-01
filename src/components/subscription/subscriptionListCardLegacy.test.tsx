@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PlatformProvider } from '@/platform/PlatformProvider';
@@ -47,11 +48,13 @@ afterEach(cleanup);
 
 function renderCard(subscription: SubscriptionListItem) {
   render(
-    <PlatformProvider>
-      <MemoryRouter>
-        <SubscriptionListCard subscription={subscription} onClick={() => {}} />
-      </MemoryRouter>
-    </PlatformProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <PlatformProvider>
+        <MemoryRouter>
+          <SubscriptionListCard subscription={subscription} onClick={() => {}} />
+        </MemoryRouter>
+      </PlatformProvider>
+    </QueryClientProvider>,
   );
 }
 

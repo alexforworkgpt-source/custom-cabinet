@@ -1,5 +1,7 @@
+import { mediaTypes, ticketFiles } from '../utils/ticketAttachments';
+import type { TicketMediaItem } from '../types';
+import { getLocalizedApiErrorMessage } from '../utils/api-error-display';
 import { useState, useRef, useEffect } from 'react';
-import logger from '../utils/logger';
 import { linkifyText } from '../utils/linkify';
 import { MessageMediaGrid } from '../components/tickets/MessageMediaGrid';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -29,28 +31,11 @@ interface MediaAttachment {
   preview: string;
   uploading: boolean;
   fileId?: string;
-  mediaType: string;
+  mediaType: TicketMediaItem['type'];
   error?: string;
 }
 
-const ALLOWED_FILE_TYPES: Record<string, string> = {
-  'image/jpeg': 'photo',
-  'image/png': 'photo',
-  'image/gif': 'photo',
-  'image/webp': 'photo',
-  'video/mp4': 'video',
-  'video/webm': 'video',
-  'video/quicktime': 'video',
-  'application/pdf': 'document',
-  'application/msword': 'document',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'document',
-  'text/plain': 'document',
-  'application/zip': 'document',
-  'application/x-rar-compressed': 'document',
-};
-
-const ACCEPT_STRING = Object.keys(ALLOWED_FILE_TYPES).join(',');
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const ACCEPT_STRING = Object.keys(mediaTypes).join(',');
 
 export default function AdminTickets() {
   const { t } = useTranslation();
@@ -159,17 +144,12 @@ export default function AdminTickets() {
   };
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+    const files = ticketFiles(e.target.files, attachments.length);
     if (!files.length) return;
     if (fileInputRef.current) fileInputRef.current.value = '';
 
-    const remaining = 10 - attachments.length;
-    const toAdd = files.slice(0, remaining);
-
-    for (const file of toAdd) {
-      const mediaType = ALLOWED_FILE_TYPES[file.type];
-      if (!mediaType) continue;
-      if (file.size > MAX_FILE_SIZE) continue;
+    for (const file of files) {
+      const mediaType = mediaTypes[file.type];
 
       const preview = mediaType === 'photo' ? URL.createObjectURL(file) : '';
       if (preview) blobUrlsRef.current.add(preview);
@@ -209,7 +189,7 @@ export default function AdminTickets() {
 
     const readyAttachments = attachments.filter((a) => a.fileId) as Array<{
       fileId: string;
-      mediaType: string;
+      mediaType: TicketMediaItem['type'];
     }>;
 
     const hasText = replyText.trim().length > 0;
@@ -221,7 +201,7 @@ export default function AdminTickets() {
           media_type: readyAttachments[0].mediaType,
           media_file_id: readyAttachments[0].fileId,
           media_items: readyAttachments.map((a) => ({
-            type: a.mediaType as 'photo' | 'video' | 'document',
+            type: a.mediaType,
             file_id: a.fileId,
           })),
         }
@@ -232,10 +212,9 @@ export default function AdminTickets() {
     try {
       await adminApi.replyToTicket(selectedTicketId, replyText, media);
     } catch (err) {
-      logger.error('Ticket reply failed:', err);
-      const msg =
-        err instanceof Error ? err.message : t('admin.tickets.replyFailed', 'Failed to send reply');
-      setReplyError(msg);
+      setReplyError(
+        getLocalizedApiErrorMessage(err, t('admin.tickets.replyFailed', 'Failed to send reply'), t),
+      );
       setIsReplying(false);
       return;
     }
@@ -572,7 +551,7 @@ export default function AdminTickets() {
                         dangerouslySetInnerHTML={{ __html: linkifyText(msg.message_text) }}
                       />
                     )}
-                    <MessageMediaGrid message={msg} translateError={t('support.imageLoadFailed')} />
+                    <MessageMediaGrid message={msg} />
                   </div>
                 ))}
               </div>

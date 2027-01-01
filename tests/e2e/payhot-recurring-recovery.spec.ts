@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { prepareAuthenticatedPage } from './cabinetTestHarness';
+import { prepareAuthenticatedPage, supportsBot53Features } from './cabinetTestHarness';
 import { responses, subscription } from './classicRenewalFixture';
 
 test('HOT Pay recovers the confirmed checkout after a period change and lost response @critical-flow', async ({
   page,
 }) => {
-  test.skip(process.env.VITE_UPSTREAM_BOT_SHA !== '64beb370e6d69b23d3b651f91033f3b72e9e1f56');
+  test.skip(!supportsBot53Features);
   await prepareAuthenticatedPage(page, {
     responses: {
       ...responses,
@@ -57,6 +57,7 @@ test('HOT Pay recovers the confirmed checkout after a period change and lost res
   await panel.getByRole('button', { name: 'Pay for the period and enable' }).click();
   await expect(panel.getByRole('alert')).toBeVisible();
   await panel.getByRole('button', { name: '90 days', exact: true }).click();
+  expect(attempts).toHaveLength(1);
   await panel.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(panel.getByText(/Checking the payment result/)).toBeVisible();
   await expect(panel.getByRole('alert')).toHaveCount(0);

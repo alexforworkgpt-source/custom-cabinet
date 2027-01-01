@@ -1,3 +1,4 @@
+import { createInstance } from 'i18next';
 import { describe, expect, it } from 'vitest';
 import {
   getAdminSubscriptionDeletionDecision,
@@ -81,4 +82,29 @@ describe('getAdminSubscriptionDeletionErrorMessage', () => {
       messages.fallback,
     );
   });
+});
+
+it('shows full subscription terminology for a refused deletion in every language', async () => {
+  for (const lang of ['ru', 'en', 'fa', 'zh']) {
+    const translation = (await import(`../locales/${lang}.json`)).default;
+    const i18n = createInstance();
+    await i18n.init({ lng: lang, resources: { [lang]: { translation } } });
+    const failure = {
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { detail: 'Subscription is active and paid; pass force=true to delete it anyway' },
+      },
+    };
+    expect(
+      getAdminSubscriptionDeletionErrorMessage(
+        failure,
+        { conflict: 'Conflict', notFound: 'Missing', fallback: 'Error' },
+        i18n.t,
+      ),
+    ).toBe(translation.apiErrors.admin040);
+    const title = i18n.t('admin.users.detail.subscription.forceDeleteWarning', { name: 'Plan' });
+    expect(title).toContain('Plan');
+    expect(title).not.toMatch(/платная подписка|paid subscription|اشتراک پولی|付费订阅/i);
+  }
 });

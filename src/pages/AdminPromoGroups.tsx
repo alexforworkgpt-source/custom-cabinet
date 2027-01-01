@@ -21,15 +21,17 @@ import { usePermissionStore } from '@/store/permissions';
 import { useRecalculation } from './adminPromoGroups/useRecalculation';
 
 export default function AdminPromoGroups() {
+  const canDelete = usePermissionStore((state) => state.hasPermission('promo_groups:delete'));
+  const canCreate = usePermissionStore((state) => state.hasPermission('promo_groups:create'));
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { capabilities } = usePlatform();
-  const canRecalculate = usePermissionStore((state) => state.hasPermission('promo_groups:edit'));
+  const canEdit = usePermissionStore((state) => state.hasPermission('promo_groups:edit'));
   const recalculation = useRecalculation();
 
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
-  const deleteDialogRef = useFocusTrap<HTMLDivElement>(!!deleteConfirm, {
+  const deleteDialogRef = useFocusTrap<HTMLDivElement>(canDelete && !!deleteConfirm, {
     onEscape: () => setDeleteConfirm(null),
   });
 
@@ -70,7 +72,7 @@ export default function AdminPromoGroups() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {canRecalculate && (
+          {canEdit && (
             <button
               type="button"
               onClick={recalculation.start}
@@ -87,14 +89,16 @@ export default function AdminPromoGroups() {
               {t('admin.promoGroups.recalculate')}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => navigate('/admin/promo-groups/create')}
-            className="btn-primary flex items-center justify-center gap-2"
-          >
-            <PlusIcon />
-            {t('admin.promoGroups.addGroup')}
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => navigate('/admin/promo-groups/create')}
+              className="btn-primary flex items-center justify-center gap-2"
+            >
+              <PlusIcon />
+              {t('admin.promoGroups.addGroup')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -222,21 +226,25 @@ export default function AdminPromoGroups() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => navigate(`/admin/promo-groups/${group.id}/edit`)}
-                    className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100"
-                    title={t('admin.promoGroups.actions.edit')}
-                  >
-                    <EditIcon />
-                  </button>
-                  <button
-                    onClick={() => setDeleteConfirm(group.id)}
-                    className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-error-500/20 hover:text-error-400"
-                    title={t('admin.promoGroups.actions.delete')}
-                    disabled={group.is_default}
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => navigate(`/admin/promo-groups/${group.id}/edit`)}
+                      className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100"
+                      title={t('admin.promoGroups.actions.edit')}
+                    >
+                      <EditIcon />
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button
+                      onClick={() => setDeleteConfirm(group.id)}
+                      className="rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-error-500/20 hover:text-error-400"
+                      title={t('admin.promoGroups.actions.delete')}
+                      disabled={group.is_default}
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -245,7 +253,7 @@ export default function AdminPromoGroups() {
       )}
 
       {/* Delete Confirmation */}
-      {deleteConfirm && (
+      {canDelete && deleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="absolute inset-0 bg-dark-950/60"
