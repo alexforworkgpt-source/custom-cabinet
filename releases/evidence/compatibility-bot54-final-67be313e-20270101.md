@@ -1,0 +1,25 @@
+# Bot v5.4.0 final Cabinet source and compatibility evidence, 2027-01-01
+
+- Exact Custom Cabinet source `67be313e201338a011c09cbdad2403fde5534912`, tree `2b0eedbccd99326cfb3ee34b37ef2e9dd52c7328`.
+- Upstream Bot v5.4.0 `bbcdac1cd47729b848e125e47917fb25e36794bd`, backend contract 1, source and API unchanged.
+- Exact stable Installer `installer-v2027.01.01`, source `8c62536a6adddc147d190973ac354193c9af67b5`, archive SHA-256 `872efadbbe6e059fcf3923bbaab215855eb7c55394a83150ea644eef8de12cf4`.
+- Final independently compiled Linux amd64 artifact SHA-256 `5dcbe85dfcd27aa0028b668d2c6f23165dab531c83093fa827928b0ef16a1b0c`, pinned release builder and Nginx image digests, exact Bot SHA and release build arguments. Initial independent no-cache attempt hit npm network failure; the unchanged no-cache retry succeeded. The Windows build passed its TypeScript and production build checks but differed from the Linux artifact; the final browser gate used the Linux artifact exclusively.
+
+## Security and source delta
+
+The [previous security review](https://github.com/alexforworkgpt-source/custom-cabinet/blob/73e84bbf63c4e7906bc653c6c2194d48a573a23c/releases/evidence/compatibility-bot54-codeql-6591ee4b-20270101.md) binds exact parent `6591ee4b5c8a2e3f88d7a430ce91703513d9ff39` to the URL guards, raw VPN payload preservation, 12 false-positive CodeQL dispositions and 4 intentional generic external-protocol dispositions. The final source differs from that parent only in `src/utils/token.ts` and `src/utils/tokenRotation.test.ts`. Exact link redirect, dispatch and clipboard sources and their existing tests are unchanged. The residual external-handler risk remains explicit. No scanner settings or rules changed.
+
+A [PR review comment](https://github.com/alexforworkgpt-source/custom-cabinet/pull/64#discussion_r5116063448) identified lack of `crypto.randomUUID` on insecure local HTTP origins. The regression test reproduced the exception. The fallback uses cryptographically strong `crypto.getRandomValues` for the cross-tab session marker when `randomUUID` is unavailable; HTTPS retains the original UUID call. Login and logout token storage and old-session cancellation are preserved.
+
+## Exact final verification
+
+- [Exact source CI](https://github.com/alexforworkgpt-source/custom-cabinet/actions/runs/53129844336) PASS, [CodeQL](https://github.com/alexforworkgpt-source/custom-cabinet/actions/runs/53129844317) PASS and [Security Audit](https://github.com/alexforworkgpt-source/custom-cabinet/actions/runs/53129844821) PASS.
+- Local Node 24.15.0 full Vitest: 288 files, 2388 tests PASS. Full TypeScript and Vite production build PASS. Focused token and email-session regression tests: 21 PASS, including red/green reproduction of the missing UUID API.
+- Compiled Linux browser gate across five viewport configurations: 264 unique PASS, 5 configured SKIP. Initial run: 257 PASS and 7 failures (navigation timeouts, copy/launch timing); same-artifact one-worker repeat recovered five. Two mobile copy tests remained sensitive to a slow external font request: the trace showed a 6092 ms Google Fonts request, and the diagnostic showed final page load delayed by 25 s while the countdown advanced. The previous artifact's exact same tests passed; the final artifact passed both original tests when the unrelated external Google font hosts were blocked in the local browser resolver. The clipboard and opening assertions and product code were unchanged. All recovery runs are preserved, not reclassified as first-run passes.
+- Four additional tests PASS on a mapped insecure local HTTP hostname, including independent observation `isSecureContext=false`, `typeof crypto.randomUUID='undefined'`, email login, ordinary logout and different-account switch. All were run on the exact final Linux compiled artifact using synthetic fixtures, no real transactions or native device claims.
+
+## Compatibility and remaining gates
+
+The [original Bot v5.4.0 private live coverage and previous-to-candidate transition](https://github.com/alexforworkgpt-source/installer/blob/5f2c8cdeda2bfc5392120dcd219f04079d1f9534/releases/evidence/cabinet-bot54-live-20270101.md) applied to the earlier exact Cabinet artifact and unchanged Installer/Bot/contract/runtime tuple. It is not a new live run on the final Cabinet. Exact public candidate download, comparison against the independently compiled archive, public smoke on the assigned disposable Ubuntu 24.04 amd64 host, and cleanup remain mandatory before stable promotion.
+
+The owner-approved limited live coverage remains applicable: physical Telegram/native clients, actual VPN/QR, active subscription states, external Panel/merchant/recurring flows and full live R9 administrator/staff operations remain OPEN or BLOCKED at their original scope. The intended generic VPN protocol handoff may invoke registered external handlers, including a non-VPN handler. Classic automatic purchase manual confirmation remains OPEN. BSCHEKER and Simple/Lite Mode remain excluded. No production or latest changes.
