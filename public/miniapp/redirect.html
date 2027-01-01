@@ -155,12 +155,17 @@
                 back.hidden = false;
             }
 
-            // Keep both custom scheme checks inline before every navigation sink (CodeQL).
-            if (!url || !/^[a-z][a-z0-9+.\-]*:\/\//i.test(url)) {
+            // Allow custom VPN protocols and retain the original encoded payload.
+            // Reject malformed URLs, browser protocols and system handlers.
+            const prefix = url && /^([a-z][a-z0-9+.\-]*):\/\//i.exec(url);
+            let protocol;
+            try {
+                protocol = prefix && new URL(url).protocol;
+            } catch {
                 showNoUrl();
                 return;
             }
-            if (/^(https?|file|blob|about|javascript|data|vbscript|intent|content|filesystem):/i.test(url)) {
+            if (!prefix || protocol !== prefix[1].toLowerCase() + ':' || /^(https?|file|blob|about|javascript|data|vbscript|intent|content|filesystem|chrome|chrome-extension|moz-extension|resource|edge|view-source|ms-msdt|ms-settings|ftp|ws|wss):$/.test(protocol)) {
                 showNoUrl();
                 return;
             }

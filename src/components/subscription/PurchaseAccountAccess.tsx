@@ -64,12 +64,7 @@ export function PurchaseAccountAccess({
       ) : (
         <>
           {signedIn && <p className="text-sm text-dark-300">{t('landing.confirmAccountSwitch')}</p>}
-          <Button
-            variant="legacyPrimary"
-            fullWidth
-            disabled={busy || loading || !token}
-            onClick={start}
-          >
+          <Button variant="legacyPrimary" fullWidth onClick={start}>
             {t(signedIn ? 'landing.switchAccount' : 'landing.goToCabinet')}
           </Button>
         </>

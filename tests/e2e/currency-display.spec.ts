@@ -20,7 +20,8 @@ for (const [language, displayed] of [
   }) => {
     const requests: string[] = [];
     page.on('request', (req) => {
-      if (req.url().includes('er-api.com') || req.url().includes('exchangerate.host'))
+      const { hostname } = new URL(req.url());
+      if (hostname === 'open.er-api.com' || hostname === 'api.exchangerate.host')
         requests.push(req.url());
     });
     const { apiRequests } = await prepareAuthenticatedPage(page, {

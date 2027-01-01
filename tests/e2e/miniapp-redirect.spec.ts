@@ -77,6 +77,13 @@ test('missing or blocked links only offer a return to the cabinet', async ({ pag
     'https://example.test/',
     'intent://example',
     'javascript://example',
+    'JaVaScRiPt://%0aalert(1)',
+    'java\tscript://example',
+    'javascript%3a//example',
+    'data://text/html,<script>alert(1)</script>',
+    'ftp://example.test/',
+    'chrome://settings',
+    'ms-settings://privacy',
   ]) {
     await page.goto(redirect(url));
     await expect(page.getByRole('heading')).toHaveText('Не удалось подключиться', { timeout: 850 });
@@ -112,6 +119,38 @@ test('keeps an app icon and label for clients without a logo', async ({ page }) 
     });
   }
 });
+
+for (const [platform, userAgent] of [
+  [
+    'Android',
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36',
+  ],
+  [
+    'iOS',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148',
+  ],
+] as const) {
+  test.describe(`${platform} generic VPN client`, () => {
+    test.use({ userAgent });
+    test('preserves the original unknown scheme and automatically requests launch', async ({
+      page,
+    }) => {
+      const url = 'demo-vpn+client://import/https://example.test/abc+def%2Fghi==?a=1&b=2';
+      const session = await page.context().newCDPSession(page);
+      await session.send('Page.enable');
+      const attempts: string[] = [];
+      session.on('Page.frameRequestedNavigation', ({ frameId, url: requested }) => {
+        if (requested === url) attempts.push(frameId);
+      });
+      await page.goto(redirect(url).replaceAll('%2B', '+'), { waitUntil: 'commit' });
+      const main = (await session.send('Page.getFrameTree')).frameTree.frame.id;
+      await expect.poll(() => attempts.length).toBe(1);
+      if (platform === 'iOS') expect(attempts[0]).toBe(main);
+      else expect(attempts[0]).not.toBe(main);
+      await expect(page.locator('#manualBtn')).toHaveAttribute('href', url);
+    });
+  });
+}
 
 test('falls back to the generic icon if a client logo cannot load', async ({ page }) => {
   await page.route('**/happ.svg', (route) => route.abort());
