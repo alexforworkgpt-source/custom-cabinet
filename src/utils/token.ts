@@ -125,7 +125,14 @@ if (typeof window !== 'undefined') {
 function replaceSession() {
   session.abort();
   session = new AbortController();
-  sessionId = crypto.randomUUID();
+  // randomUUID is unavailable on local HTTP origins; getRandomValues is still
+  // available and keeps the cross-tab session marker cryptographically random.
+  sessionId =
+    typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+          byte.toString(16).padStart(2, '0'),
+        ).join('');
   privateRefresh = undefined;
   privateAccess = undefined;
   if (!safeLocal.setItem(SESSION_ID, sessionId)) {
