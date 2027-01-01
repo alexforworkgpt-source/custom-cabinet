@@ -1,17 +1,13 @@
 import { useTranslation } from 'react-i18next';
 import { useBlockingStore } from '../../store/blocking';
-import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { BanIcon } from '@/components/icons';
 import BlockingShell from './BlockingShell';
 
 export default function BlacklistedScreen() {
   const { t } = useTranslation();
   const blacklistedInfo = useBlockingStore((state) => state.blacklistedInfo);
-  const screenRef = useFocusTrap<HTMLDivElement>(true, { lockScroll: false });
-
   return (
     <BlockingShell
-      screenRef={screenRef}
       titleId="blacklisted-title"
       accent="error"
       icon={<BanIcon className="h-9 w-9" />}

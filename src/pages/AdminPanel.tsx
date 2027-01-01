@@ -261,6 +261,12 @@ const sections: AdminSection[] = [
       },
       { name: 'admin.nav.wheel', icon: 'circle-dot', to: '/admin/wheel', permission: 'wheel:read' },
       {
+        name: 'admin.raffles.title',
+        icon: 'gift',
+        to: '/admin/raffles',
+        permission: 'raffle:read',
+      },
+      {
         name: 'admin.nav.partners',
         icon: 'handshake',
         to: '/admin/partners',

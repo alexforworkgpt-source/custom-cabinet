@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { isPasswordTooLong } from '../utils/validation';
+import { useAuthStore } from '../store/auth';
+import { tokenStorage } from '../utils/token';
 import { authApi } from '../api/auth';
 import { getApiErrorMessage } from '../utils/api-error';
 import LanguageSwitcher from '../components/LanguageSwitcher';
@@ -36,6 +39,11 @@ export default function ResetPassword() {
       return;
     }
 
+    if (isPasswordTooLong(password)) {
+      setError(t('auth.passwordTooLong'));
+      return;
+    }
+
     if (password.length < 8) {
       setError(t('auth.passwordTooShort', 'Password must be at least 8 characters'));
       return;
@@ -49,9 +57,15 @@ export default function ResetPassword() {
     setStatus('loading');
 
     try {
+      const current = tokenStorage.sessionSignal;
       await authApi.resetPassword(token, password);
+      if (current.aborted) return;
+      useAuthStore.getState().logout({ skipServer: true });
       setStatus('success');
-      redirectTimerRef.current = setTimeout(() => navigate('/login', { replace: true }), 2000);
+      redirectTimerRef.current = setTimeout(
+        () => navigate('/login', { replace: true, state: { sessionsClosed: true } }),
+        5000,
+      );
     } catch (err: unknown) {
       setStatus('error');
       setError(getApiErrorMessage(err, t('common.error')));
@@ -104,9 +118,7 @@ export default function ResetPassword() {
               <h2 className="mb-2 text-xl font-bold text-dark-50">
                 {t('resetPassword.success', 'Password changed!')}
               </h2>
-              <p className="mb-4 text-dark-400">
-                {t('resetPassword.redirectingToLogin', 'Redirecting to login...')}
-              </p>
+              <p className="mb-4 text-dark-400">{t('auth.passwordResetSessionsClosed')}</p>
               <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-accent-500 border-t-transparent" />
             </div>
           ) : (

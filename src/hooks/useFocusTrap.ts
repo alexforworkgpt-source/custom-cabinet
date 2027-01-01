@@ -58,6 +58,8 @@ export function useFocusTrap<T extends HTMLElement = HTMLDivElement>(
     (initial[0] ?? container).focus();
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A modal above this container owns the keyboard until it closes.
+      if (e.defaultPrevented || container.closest('[aria-hidden="true"]')) return;
       if (e.key === 'Escape' && onEscapeRef.current) {
         e.preventDefault();
         onEscapeRef.current();

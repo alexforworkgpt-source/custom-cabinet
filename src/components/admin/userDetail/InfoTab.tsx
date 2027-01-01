@@ -1,3 +1,4 @@
+import { emailProofState } from '@/utils/emailProof';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
@@ -50,6 +51,7 @@ function StatusBadge({ status }: { status: string }) {
 // ──────────────────────────────────────────────────────────────────
 
 export interface InfoTabProps {
+  allowUserNavigation?: boolean;
   user: UserDetailResponse;
   hasPermission: (perm: string) => boolean;
   formatDate: (date: string | null) => string;
@@ -99,6 +101,8 @@ export function InfoTab(props: InfoTabProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const notify = useNotify();
+
+  const proof = emailProofState(props.user);
 
   // «Отправить сообщение» — паритет с бот-кнопкой в карточке юзера
   const [sendMsgOpen, setSendMsgOpen] = useState(false);
@@ -193,7 +197,14 @@ export function InfoTab(props: InfoTabProps) {
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-xl bg-dark-800/50 p-3">
           <div className="mb-1 text-xs text-dark-500">Email</div>
-          <div className="text-dark-100">{user.email || '-'}</div>
+          <div className="break-all text-dark-100">{user.email || '-'}</div>
+          {proof !== 'none' && (
+            <span
+              className={proof === 'proven' ? 'text-xs text-dark-400' : 'text-xs text-warning-400'}
+            >
+              {proof === 'proven' ? t('profile.verified') : t('profile.notVerified')}
+            </span>
+          )}
         </div>
         <div className="rounded-xl bg-dark-800/50 p-3">
           <div className="mb-1 text-xs text-dark-500">{t('admin.users.detail.language')}</div>
@@ -456,8 +467,13 @@ export function InfoTab(props: InfoTabProps) {
               {referrals.map((ref) => (
                 <button
                   key={ref.id}
-                  onClick={() => navigate(`/admin/users/${ref.id}`, backTo(location))}
-                  className="flex w-full items-center justify-between rounded-lg bg-dark-700/50 p-2 text-left transition-colors hover:bg-dark-700"
+                  disabled={props.allowUserNavigation === false}
+                  onClick={
+                    props.allowUserNavigation === false
+                      ? undefined
+                      : () => navigate(`/admin/users/${ref.id}`, backTo(location))
+                  }
+                  className="flex w-full items-center justify-between rounded-lg bg-dark-700/50 p-2 text-left transition-colors enabled:hover:bg-dark-700"
                 >
                   <div className="flex min-w-0 items-center gap-2">
                     <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-dark-600 text-xs font-bold text-dark-300">

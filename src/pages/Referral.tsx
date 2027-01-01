@@ -3,13 +3,17 @@ import '@/styles/cabinetPageHero.css';
 import { ProgrammeTerms } from '@/components/referral/ProgrammeTerms';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { referralApi, type ReferralEarning } from '../api/referral';
 import { usePlatform } from '../platform';
 import { copyToClipboard } from '../utils/clipboard';
 import { brandingApi } from '../api/branding';
 import { partnerApi } from '../api/partners';
+import { getLocalizedApiErrorMessage } from '../utils/api-error-display';
+import { refreshAfterWithdrawalChange } from '../utils/withdrawalRefresh';
+import { WithdrawalHold } from '../components/referral/WithdrawalHold';
+import { WithdrawalAmounts } from '../components/referral/WithdrawalAmounts';
 import { withdrawalApi } from '../api/withdrawals';
 import { CampaignCard } from '../components/partner/CampaignCard';
 import { useCurrency } from '../hooks/useCurrency';
@@ -153,12 +157,18 @@ export default function Referral() {
     withdrawalVisible && !withdrawalBalancePending && (withdrawalEnabled || hasWithdrawalHistory);
 
   // Withdrawal cancel mutation
-  const cancelWithdrawalMutation = useMutation({
-    mutationFn: withdrawalApi.cancel,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['withdrawal-balance'] });
-      queryClient.invalidateQueries({ queryKey: ['withdrawal-history'] });
+  const cancelKey = ['withdrawal-cancel'];
+  const cancellations = useMutationState({
+    filters: {
+      mutationKey: cancelKey,
+      predicate: ({ state }) => state.status === 'pending' || state.status === 'success',
     },
+    select: ({ state }) => state.variables,
+  });
+  const cancelWithdrawalMutation = useMutation({
+    mutationKey: cancelKey,
+    mutationFn: withdrawalApi.cancel,
+    onSuccess: () => refreshAfterWithdrawalChange(queryClient),
   });
 
   const isLevelsScheme = terms?.scheme === 'levels';
@@ -823,6 +833,7 @@ export default function Referral() {
                   />
                 </div>
 
+                <WithdrawalAmounts balance={withdrawalBalance} />
                 <div className="mt-4">
                   <button
                     onClick={() => navigate('/referral/withdrawal/request')}
@@ -855,6 +866,15 @@ export default function Referral() {
               <h2 className="mb-4 text-lg font-semibold text-dark-100">
                 {t('referral.withdrawal.history')}
               </h2>
+              {cancelWithdrawalMutation.isError && (
+                <p role="alert" className="mb-3 text-sm text-error-400">
+                  {getLocalizedApiErrorMessage(
+                    cancelWithdrawalMutation.error,
+                    t('referral.withdrawal.cancelError'),
+                    t,
+                  )}
+                </p>
+              )}
               {withdrawalHistory?.items && withdrawalHistory.items.length > 0 ? (
                 <div className="space-y-3">
                   {withdrawalHistory.items.map((item) => (
@@ -863,7 +883,7 @@ export default function Referral() {
                       className="flex items-center justify-between rounded-xl border border-dark-700/30 bg-dark-800/30 p-3"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-medium text-dark-100">
                             {formatWithCurrency(item.amount_rubles)}
                           </span>
@@ -871,6 +891,7 @@ export default function Referral() {
                             {t(`referral.withdrawal.status.${item.status}`, item.status)}
                           </span>
                         </div>
+                        <WithdrawalHold item={item} />
                         <div className="mt-0.5 text-xs text-dark-500">
                           {new Date(item.created_at).toLocaleDateString(i18n.language)}
                           {item.payment_details && (
@@ -886,7 +907,7 @@ export default function Referral() {
                           <div className="mt-1 text-xs text-dark-400">{item.admin_comment}</div>
                         )}
                       </div>
-                      {item.status === 'pending' && (
+                      {item.status === 'pending' && !cancellations.includes(item.id) && (
                         <button
                           onClick={() => cancelWithdrawalMutation.mutate(item.id)}
                           disabled={cancelWithdrawalMutation.isPending}

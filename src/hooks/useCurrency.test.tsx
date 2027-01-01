@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, renderHook } from '@testing-library/react';
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { FALLBACK_RATES } from '../utils/currencyUnits';
 import { currencyApi } from '../api/currency';
 import { formatPrice, setExchangeRates } from '../utils/format';
 import fa from '../locales/fa.json';
@@ -61,4 +62,30 @@ it('converts typed tomans back to RUB independently of formatting', () => {
 });
 it('uses the same fallback toman unit before exchange rates are loaded', () => {
   expect(formatPrice(2400, 'fa')).toBe('۱٬۰۰۰\u00a0تومان');
+});
+
+it('retries exchange rates after an outage on the next screen but reuses a successful quote', async () => {
+  const client = new QueryClient();
+  const request = vi
+    .spyOn(currencyApi, 'getExchangeRates')
+    .mockResolvedValueOnce(FALLBACK_RATES)
+    .mockResolvedValue(rates);
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  try {
+    const first = renderHook(() => useCurrency(), { wrapper });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(first.result.current.convertAmount(50)).toBeCloseTo(50 / FALLBACK_RATES.IRR / 10);
+    first.unmount();
+    const next = renderHook(() => useCurrency(), { wrapper });
+    await waitFor(() => expect(next.result.current.convertAmount(50)).toBe(5000));
+    next.unmount();
+    const cached = renderHook(() => useCurrency(), { wrapper });
+    expect(cached.result.current.convertAmount(50)).toBe(5000);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    request.mockRestore();
+    client.clear();
+  }
 });

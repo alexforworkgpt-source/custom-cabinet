@@ -133,7 +133,8 @@
     <script>
         (function() {
             const params = new URLSearchParams(window.location.search);
-            const url = params.get('url');
+            // Preserve literal plus signs in subscription data as well as encoded %2B.
+            const url = new URLSearchParams(window.location.search.replaceAll('+', '%2B')).get('url');
             const ru = /^ru(-|$)/i.test(params.get('lang') || '');
             document.documentElement.lang = ru ? 'ru' : 'en';
             let theme;
@@ -154,12 +155,17 @@
                 back.hidden = false;
             }
 
-            // Keep both custom scheme checks inline before every navigation sink (CodeQL).
-            if (!url || !/^[a-z][a-z0-9+.\-]*:\/\//i.test(url)) {
+            // Allow custom VPN protocols and retain the original encoded payload.
+            // Reject malformed URLs, browser protocols and system handlers.
+            const prefix = url && /^([a-z][a-z0-9+.\-]*):\/\//i.exec(url);
+            let protocol;
+            try {
+                protocol = prefix && new URL(url).protocol;
+            } catch {
                 showNoUrl();
                 return;
             }
-            if (/^(https?|file|blob|about|javascript|data|vbscript|intent|content|filesystem):/i.test(url)) {
+            if (!prefix || protocol !== prefix[1].toLowerCase() + ':' || /^(https?|file|blob|about|javascript|data|vbscript|intent|content|filesystem|chrome|chrome-extension|moz-extension|resource|edge|view-source|ms-msdt|ms-settings|ftp|ws|wss):$/.test(protocol)) {
                 showNoUrl();
                 return;
             }
@@ -169,6 +175,7 @@
             const scheme = url.split(':', 1)[0].toLowerCase();
             const name = new Map([
                 ['happ', 'Happ'], ['incy', 'INCY'], ['hiddify', 'Hiddify'],
+                ['dodoapp', 'DoDo'], ['nimb', 'Nimb'],
                 ['flclash', 'FlClash'], ['clash', 'Clash Meta'], ['sing-box', 'sing-box'],
                 ['v2rayng', 'v2rayNG'], ['v2raytun', 'v2RayTun'], ['streisand', 'Streisand'],
                 ['shadowrocket', 'Shadowrocket'], ['sub', 'Shadowrocket'], ['surge', 'Surge'],

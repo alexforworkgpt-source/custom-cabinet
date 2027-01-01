@@ -30,7 +30,12 @@ for (const route of [
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await recordEntrances(page, {
       heading: { css: 'main h1' },
-      content: { css: 'main > div > div:nth-child(2)' },
+      content: {
+        css:
+          route === '/referral'
+            ? 'main section[aria-labelledby="referral-invite-title"]'
+            : 'main > div > div:nth-child(2)',
+      },
     });
     await page.goto(route);
     await expect(page.locator('main h1').filter({ visible: true }).first()).toBeVisible();

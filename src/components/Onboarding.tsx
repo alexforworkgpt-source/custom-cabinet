@@ -12,6 +12,7 @@ interface OnboardingStep {
 }
 
 interface OnboardingProps {
+  paused?: boolean;
   steps: OnboardingStep[];
   onComplete: () => void;
   onSkip: () => void;
@@ -38,9 +39,10 @@ export function useOnboarding() {
   return { isCompleted, complete, reset };
 }
 
-export default function Onboarding({ steps, onComplete, onSkip }: OnboardingProps) {
+export default function Onboarding({ steps, onComplete, onSkip, paused = false }: OnboardingProps) {
   const { t } = useTranslation();
-  const [currentStep, setCurrentStep] = useState(0);
+  const [stepIndex, setCurrentStep] = useState(0);
+  const currentStep = Math.min(stepIndex, steps.length - 1);
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -53,6 +55,7 @@ export default function Onboarding({ steps, onComplete, onSkip }: OnboardingProp
   const step = steps[currentStep];
 
   useEffect(() => {
+    if (paused) return;
     let cancelled = false;
     let attempts = 0;
     const maxAttempts = 6;
@@ -90,10 +93,11 @@ export default function Onboarding({ steps, onComplete, onSkip }: OnboardingProp
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [step.target, currentStep, steps.length]);
+  }, [paused, step.target, currentStep, steps.length]);
 
   // Recalculate position on resize/scroll
   useEffect(() => {
+    if (paused) return;
     const updatePosition = () => {
       const target = document.querySelector(`[data-onboarding="${step.target}"]`);
       if (target) {
@@ -107,7 +111,7 @@ export default function Onboarding({ steps, onComplete, onSkip }: OnboardingProp
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [step.target]);
+  }, [paused, step.target]);
 
   const handleNext = () => {
     if (currentStep < steps.length - 1) {
@@ -129,7 +133,10 @@ export default function Onboarding({ steps, onComplete, onSkip }: OnboardingProp
 
   // Trap focus inside the tooltip while the tour runs; Esc skips it.
   // lockScroll stays off so scrollIntoView can bring each target into view.
-  const trapRef = useFocusTrap<HTMLDivElement>(true, { onEscape: handleSkip, lockScroll: false });
+  const trapRef = useFocusTrap<HTMLDivElement>(!paused, {
+    onEscape: handleSkip,
+    lockScroll: false,
+  });
   const setTooltipNode = useCallback(
     (node: HTMLDivElement | null) => {
       tooltipRef.current = node;
@@ -137,6 +144,8 @@ export default function Onboarding({ steps, onComplete, onSkip }: OnboardingProp
     },
     [trapRef],
   );
+
+  if (paused) return null;
 
   // Calculate tooltip position
   const getTooltipStyle = (): React.CSSProperties => {

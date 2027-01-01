@@ -14,6 +14,8 @@ import { TariffDeviceSelector } from './TariffDeviceSelector';
 import { useRecurringTariffQuote } from './useRecurringTariffQuote';
 import { CisPayPurchaseButton } from './CisPayPurchaseButton';
 import { PayHotPurchaseButton } from './PayHotPurchaseButton';
+import { tariffPurchaseTarget } from '@/utils/tariffPurchaseTarget';
+import { useTariffSelectionError } from './useTariffSelectionError';
 import { useTariffDeviceQuote } from './useTariffDeviceQuote';
 import { Skeleton } from '../../ui/skeleton';
 import { customDaysPrice } from './customDaysPrice';
@@ -41,6 +43,8 @@ import { CasheraPurchaseAction } from './CasheraPurchaseAction';
 // ──────────────────────────────────────────────────────────────────
 
 export interface TariffPurchaseFormProps {
+  asCopy?: boolean;
+  onInvalidSelection?: (key: string) => void;
   tariff: Tariff;
   subscriptionId: number | undefined;
   balanceKopeks: number | undefined;
@@ -57,6 +61,8 @@ export interface TariffPurchaseFormProps {
 }
 
 export function TariffPurchaseForm({
+  asCopy = false,
+  onInvalidSelection,
   tariff,
   subscriptionId,
   balanceKopeks,
@@ -104,7 +110,7 @@ export function TariffPurchaseForm({
       tariff_id: tariff.id,
       period_days: isDaily ? 1 : useCustomDays ? customDays : (selectedTariffPeriod?.days ?? 30),
       traffic_gb: useCustomTraffic && tariff.custom_traffic_enabled ? customTrafficGb : undefined,
-      subscription_id: subscriptionId,
+      ...tariffPurchaseTarget(asCopy, subscriptionId),
     },
     isDaily,
   );
@@ -115,6 +121,7 @@ export function TariffPurchaseForm({
     checkout.quote?.purchase_kind !== 'trial_conversion';
   const recurring = useRecurringTariffQuote({
     enabled: recurringEnabled,
+    asCopy,
     ready: !checkout.blocked && !checkout.uncertain,
     available: {
       platega: sbpPurchaseEnabled,
@@ -125,6 +132,9 @@ export function TariffPurchaseForm({
     subscriptionId,
     limit: checkout.selected ?? devicePolicy?.effective_limit,
   });
+  useEffect(() => {
+    if (recurring.unknownCopy) onInvalidSelection?.('subscription.purchaseOutcomeUnknown');
+  }, [recurring.unknownCopy, onInvalidSelection]);
   type RecurringProvider = Parameters<typeof recurring.current>[0];
   const recurringDisabled = (provider: RecurringProvider) => {
     const state = recurring.current(provider);
@@ -170,7 +180,7 @@ export function TariffPurchaseForm({
     ) : (
       formatPrice(quotePrice ?? legacyPrice)
     );
-  const deviceSelector = deviceQuoteEnabled && (
+  const deviceSelector = (deviceQuoteEnabled || checkout.uncertain) && (
     <div className="my-3 space-y-2">
       {canSelectDevices && devicePolicy.min_limit !== null && devicePolicy.max_limit !== null && (
         <TariffDeviceSelector
@@ -232,8 +242,15 @@ export function TariffPurchaseForm({
     },
   });
 
+  const invalidSelection = useTariffSelectionError(
+    onInvalidSelection,
+    checkout.error,
+    purchaseMutation.error,
+    recurring.error,
+  );
+
   const submitPurchase = () => {
-    if (checkout.blocked || purchaseInFlightRef.current) return;
+    if (invalidSelection || checkout.blocked || purchaseInFlightRef.current) return;
     purchaseInFlightRef.current = true;
     purchaseMutation.mutate();
   };
@@ -376,6 +393,9 @@ export function TariffPurchaseForm({
   );
   const cisPayButton = cispayPurchaseEnabled && !isDaily && !useCustomTraffic && (
     <CisPayPurchaseButton
+      asCopy={asCopy}
+      onCopyActivated={asCopy ? onBack : undefined}
+      onInvalidSelection={onInvalidSelection}
       tariffId={tariff.id}
       subscriptionId={cispaySubscriptionId}
       periodDays={useCustomDays ? customDays : selectedTariffPeriod?.days}
@@ -394,6 +414,9 @@ export function TariffPurchaseForm({
 
   const payHotButton = Boolean(payhotMethods?.length) && !useCustomTraffic && (
     <PayHotPurchaseButton
+      asCopy={asCopy}
+      onCopyActivated={asCopy ? onBack : undefined}
+      onInvalidSelection={onInvalidSelection}
       tariffId={tariff.id}
       subscriptionId={payhotSubscriptionId}
       methods={payhotMethods ?? []}

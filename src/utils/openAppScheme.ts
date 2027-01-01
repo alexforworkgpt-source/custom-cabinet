@@ -32,16 +32,26 @@ export function isIOS(): boolean {
 }
 
 export function openAppScheme(url: string): void {
-  // Defense-in-depth: callers (DeepLinkRedirect allowlist, Connection config)
-  // validate upstream, but the utility itself must not trust its input — a
-  // missed validation at a future call site would otherwise become client-side
-  // XSS via `location.href = 'javascript:…'`. Both guards are INLINE
-  // prefix-anchored RegExp tests so CodeQL recognizes them as taint barriers
-  // (js/xss, js/client-side-unvalidated-url-redirection).
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return;
-  if (/^(javascript|data|vbscript|file|blob|about|intent|content|filesystem):/i.test(url)) return;
+  // Require an explicit URI scheme and validate the browser-parsed protocol.
+  // Forward the original string: encoded VPN credentials and literal plus signs
+  // must survive unchanged. Unknown third-party VPN schemes remain supported.
+  const prefix = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url);
+  if (!prefix) return;
+  let protocol: string;
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    return;
+  }
+  if (protocol !== `${prefix[1].toLowerCase()}:`) return;
+  if (
+    /^(javascript|data|vbscript|file|blob|about|intent|content|filesystem|chrome|chrome-extension|moz-extension|resource|edge|view-source|ms-msdt|ms-settings|ftp|ws|wss):$/.test(
+      protocol,
+    )
+  )
+    return;
 
-  const isHttp = /^https?:\/\//i.test(url);
+  const isHttp = protocol === 'http:' || protocol === 'https:';
   if (isHttp) {
     window.location.href = url;
     return;

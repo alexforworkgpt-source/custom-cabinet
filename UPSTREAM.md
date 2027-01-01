@@ -1,5 +1,38 @@
 # Upstream Provenance
 
+## Local v1.84.0 adaptation — 2027-01-01
+
+Custom Cabinet adapts Upstream Cabinet `v1.83.0..v1.84.0` from
+`9e42f02ce562636a18cb18ab093ba6d9af219287` to
+`2bc58a8f1f8ede607efbecb7352cdfa38922c896`. The receiving Custom
+Cabinet HEAD was `4914bd39cc5411ad3c6d2564a38dd8878ddb1dd1`
+with preserved local owner changes. The published stable reference is
+`cabinet-v2026.12.17` / `0347d6b49118c886c438e3db378fc7cf6e1ef0ff`.
+
+The selected Upstream Bot is `v5.4.0` /
+`bbcdac1cd47729b848e125e47917fb25e36794bd`. The upstream Bot is
+the unchanged API source. Local acceptance covers the independent R1–R8
+checkpoint and the subsequent R9 raffle adaptation. R10 snow effects and
+settings are intentionally excluded under ADR 0008.
+
+The integration retains the Custom Cabinet design, existing acquisition
+and payment flows, account ownership and session boundaries, and exact
+upstream attribution. R9 adds the participant form and consent, public
+numbers, dashboard promotion, admin editor, protected live draw and
+prize handover using existing Bot contracts.
+
+The tested application input manifest is
+`439e4a6b3b91609674834fd9e08e4b9dbf7da4cd9681ebe353ac2995a9ca815e`.
+The compiled artifact fingerprint is
+`159f2ee3dea16a3643bd9b71fc84ffe9130b277e9bb2a04249c77c3271b7e12b`.
+Documentation was recorded after the local source and artifact gates.
+The package metadata remains `1.79.0`; no Custom Cabinet or Release Bundle
+tag was assigned.
+
+See [local compatibility](COMPATIBILITY.md#local-v1840-adaptation--2027-01-01),
+[ADR 0008](docs/adr/0008-adapt-upstream-v1.84.0-bot-v5.4.0.md) and the
+[upstream comparison](https://github.com/BEDOLAGA-DEV/bedolaga-cabinet/compare/9e42f02ce562636a18cb18ab093ba6d9af219287...2bc58a8f1f8ede607efbecb7352cdfa38922c896).
+
 ## Local v1.83.0 adaptation — 2026-11-20
 
 Custom Cabinet retains its recorded v1.79.0 provenance. This update adapts

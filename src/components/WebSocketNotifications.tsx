@@ -3,25 +3,37 @@
  * Listens to all WebSocket events and shows appropriate toasts or modals.
  */
 
-import { useCallback } from 'react';
+import { useYooKassaStatus } from '@/hooks/useYooKassaStatus';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
+import { useRecurringNotifications } from '@/hooks/useRecurringNotifications';
 import { useWebSocket, type WSMessage } from '../hooks/useWebSocket';
 import { useToast } from './Toast';
 import { useAuthStore } from '../store/auth';
 import { useCurrency } from '../hooks/useCurrency';
+import { shouldNotifyManual } from '@/utils/paymentNotices';
+import { loadTopUpPendingInfo, type TopUpPendingInfo } from '@/utils/topUpStorage';
 import { useSuccessNotification } from '../store/successNotification';
 
+function VerifyTopUp({ attempt }: { attempt: TopUpPendingInfo }) {
+  useYooKassaStatus(attempt);
+  return null;
+}
+
 export default function WebSocketNotifications() {
+  const [check, setCheck] = useState<TopUpPendingInfo>();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const owner = useAuthStore((state) => state.user?.id);
   const refreshUser = useAuthStore((state) => state.refreshUser);
   const { formatAmount, currencySymbol } = useCurrency();
   const showSuccessModal = useSuccessNotification((state) => state.show);
 
+  const handleRecurring = useRecurringNotifications();
   const handleMessage = useCallback(
     (message: WSMessage) => {
       const { type } = message;
@@ -33,12 +45,41 @@ export default function WebSocketNotifications() {
 
       // Balance events
       if (type === 'balance.topup') {
-        // Show prominent success modal for balance top-up
-        showSuccessModal({
-          type: 'balance_topup',
-          amountKopeks: message.amount_kopeks,
-          newBalanceKopeks: message.new_balance_kopeks,
-        });
+        const pending = loadTopUpPendingInfo();
+        // balance.topup carries no payment ID. Only a verified GET can settle this attempt.
+        const verify =
+          pending?.method_id === 'yookassa' &&
+          pending.owner_id === owner &&
+          (message.amount_kopeks == null || pending.amount_kopeks === message.amount_kopeks);
+        if (verify && pending.payment_id) {
+          const queryKey = [
+            'topup-status',
+            'yookassa',
+            Number(pending.payment_id),
+            owner,
+            pending.created_at,
+          ];
+          if (queryClient.getQueryCache().findAll({ queryKey, type: 'active' }).length)
+            queryClient.invalidateQueries({ queryKey });
+          else setCheck(pending);
+        }
+        if (
+          shouldNotifyManual(queryClient, owner, {
+            from: 'socket',
+            amount: message.amount_kopeks,
+            balance: message.new_balance_kopeks,
+            verify,
+            pending:
+              pending && pending.amount_kopeks === message.amount_kopeks
+                ? { method: pending.method_id, id: pending.payment_id }
+                : undefined,
+          })
+        )
+          showSuccessModal({
+            type: 'balance_topup',
+            amountKopeks: message.amount_kopeks,
+            newBalanceKopeks: message.new_balance_kopeks,
+          });
         // Refresh data
         queryClient.invalidateQueries({ queryKey: ['balance'] });
         queryClient.invalidateQueries({ queryKey: ['purchase-options'] });
@@ -296,6 +337,8 @@ export default function WebSocketNotifications() {
         return;
       }
 
+      if (handleRecurring(message)) return;
+
       // SBP recurring events
       if (type === 'sbp_recurring.confirmed') {
         const amount = message.amount_rubles ?? (message.amount_kopeks ?? 0) / 100;
@@ -546,6 +589,8 @@ export default function WebSocketNotifications() {
     [
       t,
       showToast,
+      owner,
+      handleRecurring,
       showSuccessModal,
       navigate,
       queryClient,
@@ -560,6 +605,5 @@ export default function WebSocketNotifications() {
     onMessage: handleMessage,
   });
 
-  // This component doesn't render anything
-  return null;
+  return check && check.owner_id === owner ? <VerifyTopUp attempt={check} /> : null;
 }

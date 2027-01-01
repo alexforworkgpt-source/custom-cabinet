@@ -183,6 +183,8 @@ export interface PartnerStats {
 // ==================== Partner Settings types ====================
 
 export interface PartnerSettings {
+  withdrawal_earning_hold_days?: number;
+  withdrawal_risk_confirm_threshold?: number;
   withdrawal_enabled: boolean;
   withdrawal_min_amount_kopeks: number;
   withdrawal_cooldown_days: number;
@@ -193,6 +195,8 @@ export interface PartnerSettings {
 }
 
 export interface PartnerSettingsUpdate {
+  withdrawal_earning_hold_days?: number;
+  withdrawal_risk_confirm_threshold?: number;
   withdrawal_enabled?: boolean;
   withdrawal_min_amount_kopeks?: number;
   withdrawal_cooldown_days?: number;

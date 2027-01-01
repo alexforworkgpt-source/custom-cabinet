@@ -5,14 +5,15 @@
 
 import { uiLocale } from '@/utils/uiLocale';
 import { formatDateOrRaw } from '@/utils/format';
-import { useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect } from 'react';
+import { useDialogFocusRestore } from '@/hooks/useDialogFocusRestore';
+import * as Dialog from '@radix-ui/react-dialog';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { useSuccessNotification } from '../store/successNotification';
+import { useBlockingStore } from '../store/blocking';
 import { useCurrency } from '../hooks/useCurrency';
 import { useTelegramSDK } from '../hooks/useTelegramSDK';
-import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useHaptic } from '@/platform';
 import {
   CheckCircleIcon,
@@ -26,7 +27,8 @@ import {
 export default function SuccessNotificationModal() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const isOpen = useSuccessNotification((state) => state.isOpen);
+  const blocked = useBlockingStore((state) => state.blockingType !== null);
+  const isOpen = useSuccessNotification((state) => state.isOpen) && !blocked;
   const data = useSuccessNotification((state) => state.data);
   const hide = useSuccessNotification((state) => state.hide);
   const { formatAmount, currencySymbol } = useCurrency();
@@ -37,43 +39,13 @@ export default function SuccessNotificationModal() {
     ? Math.max(safeAreaInset.bottom, contentSafeAreaInset.bottom)
     : 0;
 
-  const handleClose = useCallback(() => {
-    hide();
-  }, [hide]);
-
-  // Esc + scroll-lock are handled by the effects below; the trap only manages focus.
-  const modalRef = useFocusTrap<HTMLDivElement>(isOpen, { lockScroll: false });
-
-  // Escape key to close
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        handleClose();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, handleClose]);
+  const restoreFocus = useDialogFocusRestore();
 
   useEffect(() => {
     if (isOpen) {
       haptic.notification('success');
     }
   }, [isOpen, haptic]);
-
-  // Scroll lock
-  useEffect(() => {
-    if (!isOpen) return;
-
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen]);
 
   if (!isOpen || !data) return null;
 
@@ -148,26 +120,21 @@ export default function SuccessNotificationModal() {
   };
 
   const modalContent = (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-dark-950/80 backdrop-blur-sm" onClick={handleClose} />
-
-      {/* Modal */}
-      <div
-        ref={modalRef}
-        role="dialog"
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+      style={{ paddingBottom: safeBottom ? `calc(1rem + ${safeBottom}px)` : undefined }}
+    >
+      <Dialog.Overlay className="absolute inset-0 bg-dark-950/80 backdrop-blur-sm" />
+      <Dialog.Content
         aria-modal="true"
-        aria-labelledby="success-modal-title"
-        tabIndex={-1}
-        className="relative mx-4 w-full max-w-sm overflow-hidden rounded-3xl border border-dark-700/50 bg-dark-900 shadow-2xl"
-        style={{
-          marginBottom: safeBottom ? `${safeBottom}px` : undefined,
-        }}
+        onEscapeKeyDown={(event) => event.stopPropagation()}
+        {...restoreFocus}
+        className="relative max-h-full w-full max-w-sm overflow-y-auto rounded-3xl border border-dark-700/50 bg-dark-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close button */}
         <button
-          onClick={handleClose}
+          onClick={hide}
           aria-label={t('common.close')}
           className="absolute right-3 top-3 z-10 rounded-xl p-2 text-dark-400 transition-colors hover:bg-dark-800 hover:text-dark-200"
         >
@@ -181,10 +148,12 @@ export default function SuccessNotificationModal() {
           {/* Use animate-pulse for celebration; bounce easing reads dated and
               the lift is the moment, not the bounce. */}
           <div className="mb-4 animate-pulse text-white">{icon}</div>
-          <h2 id="success-modal-title" className="text-center text-2xl font-bold text-white">
-            {title}
-          </h2>
-          {message && <p className="mt-2 text-center text-white/80">{message}</p>}
+          <Dialog.Title className="text-center text-2xl font-bold text-white">{title}</Dialog.Title>
+          {message && (
+            <Dialog.Description className="mt-2 text-center text-white/80">
+              {message}
+            </Dialog.Description>
+          )}
         </div>
 
         {/* Details */}
@@ -323,19 +292,20 @@ export default function SuccessNotificationModal() {
             )}
 
             <button
-              onClick={handleClose}
+              onClick={hide}
               className="w-full rounded-xl bg-dark-800 py-3 font-semibold text-dark-300 transition-colors hover:bg-dark-700 hover:text-dark-100"
             >
               {t('common.close', 'Close')}
             </button>
           </div>
         </div>
-      </div>
+      </Dialog.Content>
     </div>
   );
 
-  if (typeof document !== 'undefined') {
-    return createPortal(modalContent, document.body);
-  }
-  return modalContent;
+  return (
+    <Dialog.Root open={isOpen} onOpenChange={(open) => !open && hide()}>
+      <Dialog.Portal>{modalContent}</Dialog.Portal>
+    </Dialog.Root>
+  );
 }

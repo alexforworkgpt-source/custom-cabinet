@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased — Local Upstream Cabinet v1.84.0 adaptation (2027-01-01)
+
+### Custom Cabinet Integration
+
+* **accounts and sessions:** exact session ownership for authentication,
+  linking, deferred operations and protected returns;
+* **subscriptions and payments:** tariff copy selection, renewal and switch
+  conditions, saved-payment and recurring flows, limits and pending purchases
+  in the existing Custom Cabinet layout;
+* **admin and referrals:** permission-gated write operations, transaction
+  history and disputes, narrower data access, and updated API responses;
+* **raffles:** feature-gated user access, independent dashboard promotion,
+  participant profile and consent, public numbers, creation and publication,
+  participants and accruals, protected detached live draw, prize handover,
+  audit history and completion;
+* **quality and presentation:** local styling, mobile navigation, overlay
+  focus, RTL and localization checks, compatible deep links and exact
+  compile-time Bot contract. Snow effects and settings excluded.
+
+### Local verification
+
+* Upstream Cabinet `v1.84.0` /
+  `2bc58a8f1f8ede607efbecb7352cdfa38922c896`, Upstream Bot `v5.4.0` /
+  `bbcdac1cd47729b848e125e47917fb25e36794bd`.
+* Local source and compiled artifact checks passed, including 2378 unit
+  tests, 16 local release fixture tests, 4093 Chromium checks with 42
+  planned skips, 5040 visual comparisons and 254 new raffle frames.
+* Existing package metadata and historical Release entries are retained.
+  Actual Bot/Telegram connectivity, financial operations, Installer
+  lifecycle, Release Bundle and production transition require the
+  separately applicable checks and authorization. This entry records
+  local acceptance.
+
 ## [1.79.0](https://github.com/BEDOLAGA-DEV/bedolaga-cabinet/compare/v1.74.0...v1.79.0) (2026-09-25)
 
 ### Custom Cabinet Source Integration

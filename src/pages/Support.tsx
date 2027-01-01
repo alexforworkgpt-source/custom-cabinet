@@ -1,3 +1,5 @@
+import { mediaTypes, ticketFiles } from '../utils/ticketAttachments';
+import type { TicketMediaItem } from '../types';
 import { uiLocale } from '@/utils/uiLocale';
 import '@/styles/cabinetPageHero.css';
 import { useState, useRef, useEffect, useCallback } from 'react';
@@ -27,22 +29,12 @@ import { useSearchParams } from 'react-router';
 import { TicketListSkeleton, TicketMessagesSkeleton } from '../components/tickets/SupportLoading';
 
 const log = logger.createLogger('Support');
-const mediaTypes: Record<string, 'photo' | 'video'> = {
-  'image/jpeg': 'photo',
-  'image/png': 'photo',
-  'image/gif': 'photo',
-  'image/webp': 'photo',
-  'video/mp4': 'video',
-  'video/webm': 'video',
-  'video/quicktime': 'video',
-};
-
 // Media attachment state
 interface MediaAttachment {
   id: string;
   file: File;
   preview: string;
-  mediaType: 'photo' | 'video';
+  mediaType: TicketMediaItem['type'];
   uploading: boolean;
   fileId?: string;
   error?: string;
@@ -75,6 +67,17 @@ export default function Support() {
   );
   const [selectedTicket, setSelectedTicket] = useState<TicketDetail | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const openedTicketId = selectedTicket?.id;
+  useEffect(() => {
+    if (!showCreateForm && openedTicketId === undefined) return;
+    if (window.matchMedia?.('(min-width: 1024px)').matches) return;
+    detailRef.current?.scrollIntoView?.({
+      behavior: reducedMotion ? 'instant' : 'smooth',
+      block: 'start',
+    });
+  }, [showCreateForm, openedTicketId, reducedMotion]);
+
   const [newTitle, setNewTitle] = useState('');
   const [newMessage, setNewMessage] = useState('');
   const [replyMessage, setReplyMessage] = useState('');
@@ -158,8 +161,6 @@ export default function Support() {
     setAttachments: React.Dispatch<React.SetStateAction<MediaAttachment[]>>,
   ) => {
     const mediaType = mediaTypes[file.type];
-    if (!mediaType) return;
-    if (file.size > 10 * 1024 * 1024) return;
 
     const preview = mediaType === 'photo' ? URL.createObjectURL(file) : '';
     if (preview) blobUrlsRef.current.add(preview);
@@ -481,7 +482,8 @@ export default function Support() {
         {/* Ticket Detail / Create Form */}
         <Card
           size="md"
-          className={`lg:col-span-2 ${!showCreateForm && !selectedTicket ? 'hidden md:block' : ''}`}
+          ref={detailRef}
+          className={`scroll-mt-24 lg:col-span-2 ${!showCreateForm && !selectedTicket ? 'hidden md:block' : ''}`}
         >
           {showCreateForm ? (
             <div>
@@ -534,7 +536,7 @@ export default function Support() {
                   />
                 </div>
 
-                {/* Image attachments for create */}
+                {/* Media attachments for create */}
                 <div>
                   <input
                     ref={createFileInputRef}
@@ -543,7 +545,7 @@ export default function Support() {
                     multiple
                     className="hidden"
                     onChange={(e) => {
-                      const files = Array.from(e.target.files || []);
+                      const files = ticketFiles(e.target.files, createAttachments.length);
                       files.forEach((file) => {
                         void handleFileSelect(file, setCreateAttachments);
                       });
@@ -654,10 +656,7 @@ export default function Support() {
                         />
                       )}
                       {/* Display media if present */}
-                      <MessageMediaGrid
-                        message={msg}
-                        translateError={t('support.imageLoadFailed')}
-                      />
+                      <MessageMediaGrid message={msg} />
                     </div>
                   ))
                 )}
@@ -691,7 +690,7 @@ export default function Support() {
                         />
                       </div>
 
-                      {/* Image attachments for reply */}
+                      {/* Media attachments for reply */}
                       <div>
                         <input
                           ref={replyFileInputRef}
@@ -700,7 +699,7 @@ export default function Support() {
                           multiple
                           className="hidden"
                           onChange={(e) => {
-                            const files = Array.from(e.target.files || []);
+                            const files = ticketFiles(e.target.files, replyAttachments.length);
                             files.forEach((file) => {
                               void handleFileSelect(file, setReplyAttachments);
                             });

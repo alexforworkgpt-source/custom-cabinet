@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { TransactionHistory } from './TransactionHistory';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '../../../platform/hooks/useNotify';
@@ -10,7 +12,7 @@ import { PlusIcon, MinusIcon } from '@/components/icons';
 
 // ──────────────────────────────────────────────────────────────────
 // Balance tab — current balance, add/subtract form, active promo
-// offer summary, send-offer form, recent transactions list. State
+// offer summary, send-offer form, transaction history. State
 // (form inputs + inline-confirm arm) is local; the parent only
 // owns the user query and is told when to refresh.
 // ──────────────────────────────────────────────────────────────────
@@ -32,6 +34,7 @@ export function BalanceTab({
 }: BalanceTabProps) {
   const { t } = useTranslation();
   const notify = useNotify();
+  const queryClient = useQueryClient();
   const { formatWithCurrency } = useCurrency();
 
   const [balanceAmount, setBalanceAmount] = useState<number | ''>('');
@@ -71,7 +74,10 @@ export function BalanceTab({
             ? t('admin.users.detail.balance.addByAdmin')
             : t('admin.users.detail.balance.subtractByAdmin')),
       });
-      await onUserRefresh();
+      await Promise.all([
+        onUserRefresh(),
+        queryClient.invalidateQueries({ queryKey: ['admin-user-transactions', userId] }),
+      ]);
       setBalanceAmount('');
       setBalanceDescription('');
     } catch (error) {
@@ -248,30 +254,14 @@ export function BalanceTab({
         </div>
       )}
 
-      {/* Recent transactions */}
-      {user.recent_transactions.length > 0 && (
-        <div className="rounded-xl bg-dark-800/50 p-4">
-          <div className="mb-3 font-medium text-dark-200">
-            {t('admin.users.detail.balance.recentTransactions')}
-          </div>
-          <div className="max-h-48 space-y-2 overflow-y-auto">
-            {user.recent_transactions.map((tx) => (
-              <div
-                key={tx.id}
-                className="flex items-center justify-between border-b border-dark-700 py-2 last:border-0"
-              >
-                <div>
-                  <div className="text-sm text-dark-200">{tx.description || tx.type}</div>
-                  <div className="text-xs text-dark-500">{formatDate(tx.created_at)}</div>
-                </div>
-                <div className={tx.amount_kopeks >= 0 ? 'text-success-400' : 'text-error-400'}>
-                  {tx.amount_kopeks >= 0 ? '+' : ''}
-                  {formatWithCurrency(tx.amount_rubles)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+      {user.id === userId && hasPermission('users:read') && (
+        <TransactionHistory
+          hasPermission={hasPermission}
+          key={String(hasPermission('users:balance'))}
+          user={user}
+          userId={userId}
+          formatDate={formatDate}
+        />
       )}
     </div>
   );

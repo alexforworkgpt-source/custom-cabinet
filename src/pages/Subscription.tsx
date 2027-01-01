@@ -1,3 +1,8 @@
+import {
+  labeledSubscription,
+  subscriptionLabel,
+  subscriptionCopyId,
+} from '@/utils/subscriptionLabel';
 import { PageSkeleton, Skeleton, SkeletonSurface } from '@/components/ui/skeleton';
 import { safeLocal } from '../utils/safeStorage';
 import { uiLocale } from '@/utils/uiLocale';
@@ -6,6 +11,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useReducedMotion } from 'framer-motion';
 import { PageEntrance, PageEntranceItem } from '@/components/motion/PageEntrance';
 import { fadeIn } from '@/components/motion/transitions';
+import { useAuthStore } from '@/store/auth';
+import { shouldNotifyRecurring } from '@/utils/paymentNotices';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { subscriptionApi } from '../api/subscription';
@@ -236,6 +243,7 @@ export default function Subscription({
   initiallyOpenDevices = false,
 }: SubscriptionProps = {}) {
   const { t } = useTranslation();
+  const recurringOwner = useAuthStore((state) => state.user?.id);
   const queryClient = useQueryClient();
   const { formatAmount, currencySymbol } = useCurrency();
   const navigate = useNavigate();
@@ -527,12 +535,13 @@ export default function Subscription({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['lava-recurring', subscriptionId] });
       queryClient.invalidateQueries({ queryKey: ['subscription'] });
-      showToast({
-        type: 'success',
-        title: t('subscription.lavaRecurring.cancelled'),
-        message: '',
-        duration: 3000,
-      });
+      if (shouldNotifyRecurring(queryClient, recurringOwner, 'lava', subscriptionId, 'cancelled'))
+        showToast({
+          type: 'warning',
+          title: t('subscription.lavaRecurring.cancelled'),
+          message: '',
+          duration: 3000,
+        });
     },
     onError: (error: unknown) => {
       const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data
@@ -867,7 +876,10 @@ export default function Subscription({
           <WebBackButton to={isMultiTariff ? '/subscriptions' : '/'} />
           <h1 className="text-2xl font-bold text-dark-50 sm:text-3xl">
             {isMultiTariff && subscription?.tariff_name
-              ? subscription.tariff_name
+              ? subscriptionLabel(
+                  subscription.tariff_name,
+                  subscriptionCopyId(subscription.id, multiSubData?.subscriptions),
+                )
               : t('subscription.title')}
           </h1>
         </div>
@@ -995,7 +1007,10 @@ export default function Subscription({
 
                     {/* Plan name */}
                     <h2 className="text-lg font-bold tracking-tight text-dark-50">
-                      {planTitle(subscription, t)}
+                      {subscriptionLabel(
+                        planTitle(subscription, t),
+                        subscriptionCopyId(subscription.id, multiSubData?.subscriptions),
+                      )}
                     </h2>
                   </div>
 
@@ -1716,7 +1731,10 @@ export default function Subscription({
       smoothLoading={smoothLoading}
       overview={
         subscription && (
-          <SubscriptionOverviewCard subscription={subscription} refreshed={trafficData} />
+          <SubscriptionOverviewCard
+            subscription={labeledSubscription(subscription, multiSubData?.subscriptions)}
+            refreshed={trafficData}
+          />
         )
       }
       purchase={

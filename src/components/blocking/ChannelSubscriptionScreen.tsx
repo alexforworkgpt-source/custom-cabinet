@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { useBlockingStore } from '../../store/blocking';
 import { apiClient, isChannelSubscriptionError } from '../../api/client';
 import { usePlatform } from '../../platform';
-import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { customChannelMessage } from '../../utils/channelBlockingMessage';
 import { TelegramIcon, ClockIcon, CheckIcon, RestartIcon } from '@/components/icons';
 import { Button } from '@/components/primitives';
@@ -85,8 +84,6 @@ export default function ChannelSubscriptionScreen() {
     }
   }, [clearBlocking, t]);
 
-  const screenRef = useFocusTrap<HTMLDivElement>(true, { lockScroll: false });
-
   // Check-subscription button — 3 states (checking / cooldown / idle).
   let checkIcon: ReactNode;
   let checkLabel: string;
@@ -103,7 +100,6 @@ export default function ChannelSubscriptionScreen() {
 
   return (
     <BlockingShell
-      screenRef={screenRef}
       titleId="channel-sub-title"
       accent="info"
       ariaLive="polite"

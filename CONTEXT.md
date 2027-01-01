@@ -1,5 +1,121 @@
 # Custom Cabinet Context
 
+## Всплывающие окна и база для обновления · 30 декабря 2026 года
+
+1. **Рабочая версия.** Локальный коммит `4914bd39cc5411ad3c6d2564a38dd8878ddb1dd1`
+   сделан поверх `cabinet-v2026.12.17` (`0347d6b49118c886c438e3db378fc7cf6e1ef0ff`).
+   На дату проверки это последний стабильный релиз по дате публикации в GitHub.
+   Тег совпал с origin. Дата в имени ветки `local/cabinet-v2026.12.03` старше базы.
+   Коммит не опубликован. В рабочей папке отдельно остались 11 файлов владельца.
+2. **Что сохранять.** После пополнения клики и клавиатура работают в верхнем окне.
+   Обязательный экран имеет приоритет перед уведомлением, а обучение продолжается
+   с прежнего шага. См. [карту интерфейса](INTERFACE_MAP.md),
+   [границы доработок](CUSTOMIZATION_MAP.md) и [отчёт с причинами и тестами](docs/overlay-focus-20261230.md).
+3. **Проверки коммита.** Сборка, обе проверки TypeScript и Biome прошли.
+   Повторный полный `npm test` прошёл целиком — 1812 из 1812. Таймауты рассылок
+   воспроизводились на чистом релизе. Первый полный прогон с итоговыми правками
+   дал один таймаут Referral. Код админки и лимиты времени не меняли.
+   В Chromium прошло 186 проверок с учётом повторов, включая 36 с параметрами
+   `tdesktop`. Два пропуска обусловлены размером экрана. Реальный клиент
+   Telegram Desktop и платежи с настоящими деньгами не проверялись.
+4. **Следующее обновление.** Сначала заново сверить релиз, HEAD и файлы вне
+   коммита. По [порядку синхронизации](UPSTREAM_SYNC.md) сравнить последнюю
+   [адаптацию Upstream Cabinet](UPSTREAM.md) `v1.83.0`
+   (`9e42f02ce562636a18cb18ab093ba6d9af219287`), выбранный новый SHA и текущий
+   Custom Cabinet с исправлениями окон. Сборка этого этапа использовала SHA
+   Upstream Bot `v5.3.0` из Release Bundle `bundle-v2026.12.17`.
+   Для нового сочетания версий [совместимость](COMPATIBILITY.md) предстоит проверить.
+   Upstream Bot остаётся рабочей основой без изменений его кода.
+
+Записи ниже отражают состояние проекта на указанные в них даты.
+
+## Вход QR/колеса и увеличенное колесо — 2026-10-29
+
+По запросу владельца через прежний browser seam исправлены QR/колесо:
+старый opacity-only fade заменён общим section entrance. Header Wheel входит
+при loading, ready Card — после данных; refetch не повторяет вход. QR сохраняет
+state guards/value/hideLink/return. Колесо176→254/309px на320/375 и380→448px
+на широких экранах. Native SVG spin5s/денежные действия не менялись.
+
+Local exact gates:1167unit/182files, build/оба TypeScript/Biome PASS;
+compiled5widths320–1280:285PASS/0FAIL/0SKIP/0flaky, retries0,30новых checks.
+Короткий320×568 сохраняет Spin выше панели/safe area после прокрутки.
+[Подробности TDD, probes и hashes](docs/qr-wheel-entrance-20261029.md).
+Owner tree сохранён; commit/Release Bundle/production не выполнялись.
+
+## Аватарка на странице профиля — 2026-10-28
+
+По подтверждённым browser seams через TDD в первую Card Profile добавлены фото
+и единственные имя/username. Existing useUserAvatar сохранён;56/64px слот
+показывает инициалы/иконку до onLoad и при ошибке. ID/email/Connect/дата/переходы
+сохранены, email-only не запрашивает Telegram avatar. Никакого upload/edit flow.
+
+Exact local gates:1167unit/182files, build/оба TypeScript/Biome PASS;
+compiled320/375/1280:200PASS/1configuredSKIP/0FAIL/0flaky, retries0,
+все33новых checks выполнены. Первый loadingStates/Referral import timeout и
+последующие48focused/1167full PASS сохранены с прежним timeout/config.
+[Детали TDD, границы и hashes](docs/profile-avatar-20261028.md).
+Owner tree/Upstream Bot сохранены; commit/Release Bundle/production не выполнялись.
+
+## Нижняя навигация пользовательских разделов — 2026-10-28
+
+После подтверждения browser seams через TDD добавлено меню обычных вторичных
+разделов, с parent highlighting и сохранением Support origin у инструкций.
+Каталог отделён от checkout/classic wizard через presentation context с
+history-entry key; число/ожидание/ошибка списка подписок не определяют видимость.
+Отдельные действия, игры/опросы используют прежний собственный выход; меню не
+перекрывает их. Desktop/admin/API/финансовая логика не изменены.
+
+Последний local snapshot:1167unit/182files, build/оба TypeScript/Biome PASS;
+compiled Chromium153320/375/1280:489PASS/6configuredSKIP/0FAIL/0flaky, retries0,
+все105новых browser checks выполнены. Два прежних geometry tests теперь ждут
+окончания движения/снимают соседние bounds атомарно, сохраняя44px/1px thresholds.
+[Таблица маршрутов, TDD и точные hashes](docs/mobile-navigation-20261028.md),
+[ADR0005](docs/adr/0005-mobile-section-navigation.md). Это owner working tree,
+без commit/Release Bundle/production. Старые результаты ниже сохраняют свои scopes.
+
+## Локальный аудит анимаций завершён — 2026-10-27
+
+После handoff продолжена карта138routes/115pages и локальные browser probes.
+По последующему разрешению владельца подтверждённые пропуски исправлены через TDD:
+Dashboard optional cards/news shell/selector, независимый поздний trial,
+purchase context, пользовательские lists/info/referral sections и reduced motion.
+Работающие wheel/bento effects сохранены. Финальный gate дополнительно выявил
+нестабильный24px разрыв classic skeleton; исправлен существующим flex/gap-6,
+старые assertions/timeout сохранены,30targeted repeats PASS.
+
+Последний снимок:1167unit/182files, build/оба TypeScript/Biome PASS;
+compiled Chromium153320/375/768/1024/1280:521PASS/11configuredSKIP/0FAIL/0flaky,
+retries0, все115новых checks выполнены. Manifest286files/1a93230a…;
+[полный аудит, границы и TDD](docs/animation-audit-20261027.md).
+Owner tree сохранён; это локальные изменения без commit/Release/production.
+
+## Production-переход на текущий Bundle завершён — 2026-10-23
+
+После отдельного разрешения **bundle-v2026.10.22.1 COMMITTED_AND_VERIFIED** на
+production: Cabinet80be79d5/public artifact3b02860e, Bot5bda3c56 source unchanged,
+Installerf1f301b сохранён/exact141files. PG18.6/schema0131 и PG/Redis containers/
+images/volumes сохранены;287 live artifact files exact, env/Compose/infra unchanged.
+Один native Protected Update, оба receipts committed, pending markers absent;
+private wrapper footer error после commit не привёл к повторному Update.
+
+Fresh full backup474154304bytes/4814checksums off-host PASS, SHA256f5a87f04;
+protected dump34ca8d3f также off-host. Первая export attempt failed на missing Bot
+OCI index; прежний runtime восстановлен, точный index восстановлен из verified
+18Oct backup без source/ref/env/mount changes; вторая штатная export attempt PASS.
+Все8746 прежних backup/snapshot files сохранены. Новые backup/dump хранить минимум
+до2026-10-30 и рабочий цикл; существующие backups не удалять без отдельного решения.
+
+Authenticated read-only Dashboard/management/catalogue/profile/support/balance/
+connection и final reload08:44:12UTC PASS. JSerrors0; прежний currency fallback
+warning1 до/после.08:52:14UTC observation4088s:3healthy/server errors+warnings/
+System Errors/Caddy errors/restarts0/OOMfalse. Real financial actions0, physical
+Telegram текущего пакета SKIPPED_OWNER_ACCEPTED, не PASS. Old live OPEN/BLOCKED и
+non-blocking audit сохраняются в своём scope; backend приёмка не переоткрывается.
+Подробности — workspace `installer/docs/production-transition-bundle-2026.10.22.1-20261023.md`
+и корневой production runbook. Ниже NOT_CONNECTED описывает только release-stage,
+не фактический итог этого отдельно разрешённого production-перехода.
+
 ## Выпуск2026.10.22.1 завершён stable — 2026-10-22
 
 **RELEASED_STABLE_AND_VERIFIED:** `cabinet-v2026.10.22.1`, source

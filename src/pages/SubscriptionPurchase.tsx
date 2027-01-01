@@ -1,4 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { subscriptionCopyId, subscriptionLabel } from '@/utils/subscriptionLabel';
+import { TariffCopyChoiceSheet } from '@/components/subscription/purchase/TariffCopyChoiceSheet';
+import {
+  renewableCopies,
+  tariffCopiesEnabled,
+} from '@/components/subscription/purchase/tariffAction';
+import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
@@ -6,7 +12,7 @@ import { subscriptionApi } from '../api/subscription';
 import { WebBackButton } from '../components/WebBackButton';
 import { getGlassColors } from '../utils/glassTheme';
 import { useTheme } from '../hooks/useTheme';
-import type { Tariff, ClassicPurchaseOptions } from '../types';
+import type { ClassicPurchaseOptions } from '../types';
 import { useCloseOnSuccessNotification } from '../store/successNotification';
 import { SwitchTariffSheet } from '../components/subscription/sheets/SwitchTariffSheet';
 import { TariffPurchaseForm } from '../components/subscription/purchase/TariffPurchaseForm';
@@ -38,10 +44,19 @@ import { useAuthStore } from '../store/auth';
 import { usePageMobileNavigation } from '@/components/layout/AppShell/MobileNavigation';
 
 export default function SubscriptionPurchase() {
-  const { t } = useTranslation();
-  const reducedMotion = useReducedMotion();
   const accountId = useAuthStore((state) => state.user?.id);
   const [searchParams] = useSearchParams();
+  const scope = JSON.stringify([
+    accountId,
+    searchParams.get('subscriptionId'),
+    searchParams.get('mode'),
+  ]);
+  return <PurchaseFlow key={scope} searchParams={searchParams} />;
+}
+
+function PurchaseFlow({ searchParams }: { searchParams: URLSearchParams }) {
+  const { t } = useTranslation();
+  const reducedMotion = useReducedMotion();
   const navigate = useNavigate();
   const configureRequested = searchParams.get('mode') === 'configure';
   const rawSubscriptionId = searchParams.get('subscriptionId');
@@ -71,6 +86,7 @@ export default function SubscriptionPurchase() {
   const classicOptions = !isTariffsMode ? (purchaseOptions as ClassicPurchaseOptions) : null;
   const tariffs =
     isTariffsMode && purchaseOptions && 'tariffs' in purchaseOptions ? purchaseOptions.tariffs : [];
+  const requiresList = !isTariffsMode || tariffCopiesEnabled(purchaseOptions);
   const subscriptionRequired = !isTariffsMode || subscriptionId !== undefined;
   const {
     data: subscriptionResponse,
@@ -96,9 +112,6 @@ export default function SubscriptionPurchase() {
     subscription?.id === subscriptionId &&
     canOpenTariffSwitch(subscription) &&
     !purchaseOptions.subscription_on_free_tariff;
-  const catalogueTariffs = scopedSwitch
-    ? tariffs.filter((tariff) => tariff.id !== subscription?.tariff_id && !tariff.is_purchased)
-    : tariffs;
 
   // Multi-tariff: check via subscriptions list query
   const multiSubQuery = useQuery({
@@ -109,6 +122,13 @@ export default function SubscriptionPurchase() {
   });
   const multiSubData = multiSubQuery.data;
   const isMultiTariff = multiSubData?.multi_tariff_enabled ?? false;
+  const copiesEnabled = isMultiTariff && tariffCopiesEnabled(purchaseOptions);
+  const catalogueTariffs = scopedSwitch
+    ? tariffs.filter(
+        (tariff) =>
+          tariff.id !== subscription?.tariff_id && (copiesEnabled || !tariff.is_purchased),
+      )
+    : tariffs;
 
   // (active promo discount + applyPromoDiscount live in usePromoDiscount;
   //  consumed directly by the sub-components, not threaded as props)
@@ -116,8 +136,14 @@ export default function SubscriptionPurchase() {
   // (classic-mode state moved into <ClassicPurchaseWizard>)
 
   // Tariffs mode state
-  const [selectedTariff, setSelectedTariff] = useState<Tariff | null>(null);
-  const [showTariffPurchase, setShowTariffPurchase] = useState(false);
+  const [selectionError, setSelectionError] = useState<string>();
+  const choiceTrigger = useRef<HTMLButtonElement>(null);
+  const [choiceId, setChoiceId] = useState<number | null>(null);
+  const choice =
+    copiesEnabled && subscriptionId === undefined
+      ? tariffs.find((item) => item.id === choiceId && item.is_purchased)
+      : undefined;
+  const [selection, selectTariff] = useState<{ id: number; asCopy?: boolean } | null>(null);
   const cisPaySetup =
     searchParams.get('mode') === 'cispay' &&
     isTariffsMode &&
@@ -128,8 +154,11 @@ export default function SubscriptionPurchase() {
     ? tariffs.find((tariff) => tariff.id === subscription?.tariff_id)
     : undefined;
   const cisPaySetupTariff = canSetupCisPayTariff(currentTariff) ? currentTariff : undefined;
-  const purchaseTariff = cisPaySetupTariff ?? selectedTariff;
-  const showPurchaseForm = Boolean(cisPaySetupTariff) || showTariffPurchase;
+  const selectedTariff = tariffs.find((item) => item.id === selection?.id);
+  const asCopy = selection?.asCopy === true && !cisPaySetupTariff;
+  const copyAllowed = subscriptionId === undefined && copiesEnabled && selectedTariff?.is_purchased;
+  const purchaseTariff = cisPaySetupTariff ?? (asCopy && !copyAllowed ? undefined : selectedTariff);
+  const showPurchaseForm = !!purchaseTariff;
   // (selectedTariffPeriod / customDays / customTrafficGb / useCustomDays /
   //  useCustomTraffic moved into <TariffPurchaseForm>; form remounts with
   //  fresh state via key=tariff.id when the parent picks a new tariff)
@@ -143,17 +172,17 @@ export default function SubscriptionPurchase() {
   // Auto-close all modals on success notification
   const handleCloseAllModals = () => {
     // setShowPurchaseForm moved into <ClassicPurchaseWizard>'s own useCloseOnSuccessNotification
-    setShowTariffPurchase(false);
+    selectTariff(null);
     setSwitchTariffId(null);
+    setChoiceId(null);
 
-    setSelectedTariff(null);
     // (selectedTariffPeriod lives inside <TariffPurchaseForm> now; unmount clears it)
   };
   useCloseOnSuccessNotification(handleCloseAllModals);
   const initiallyLoading =
     isLoading ||
     optionsLoading ||
-    (!isTariffsMode && multiSubQuery.isPending) ||
+    (requiresList && multiSubQuery.isPending) ||
     (configureRequested &&
       subscriptionId !== undefined &&
       (!optionsRefreshed || !subscriptionRefreshed));
@@ -169,6 +198,10 @@ export default function SubscriptionPurchase() {
     subscription?.id === subscriptionId &&
     canConfigureExpiredClassic(subscription);
   usePageMobileNavigation(!invalidId && switchTariffId === null ? 'section' : 'action');
+  const copyId =
+    subscription?.id === subscriptionId
+      ? subscriptionCopyId(subscriptionId, multiSubData?.subscriptions)
+      : undefined;
   const pageHeader = (
     <div className="flex items-end gap-3">
       {subscriptionId && <WebBackButton to={`/subscriptions/${subscriptionId}`} inPageHeading />}
@@ -182,6 +215,11 @@ export default function SubscriptionPurchase() {
               : !isMultiTariff && subscription?.is_daily && !subscription?.is_trial
                 ? t('subscription.switchTariff.title')
                 : t('subscription.getSubscription')}
+        {scopedSwitch && copyId && subscription?.tariff_name && (
+          <span className="block break-words text-sm font-normal text-dark-300">
+            {subscriptionLabel(subscription.tariff_name, copyId)}
+          </span>
+        )}
       </h1>
     </div>
   );
@@ -262,8 +300,8 @@ export default function SubscriptionPurchase() {
   );
 
   if (invalidId) return <Navigate to="/subscriptions" replace />;
-  const classicListError = Boolean(classicOptions && multiSubQuery.isError);
-  const loadError = subscriptionError || classicListError || optionsError;
+  const listError = requiresList && multiSubQuery.isError;
+  const loadError = subscriptionError || listError || optionsError;
   if (!loadError && initiallyLoading) {
     return renderPage(
       purchaseOptions ? 'known' : 'pending',
@@ -303,7 +341,7 @@ export default function SubscriptionPurchase() {
         <button
           onClick={() => {
             if (subscriptionError) void refetchSubscription();
-            else if (classicListError) void multiSubQuery.refetch();
+            else if (listError) void multiSubQuery.refetch();
             else void refetchOptions();
           }}
           className="rounded-xl bg-accent-500 px-6 py-2 text-sm font-medium text-on-accent transition-colors hover:bg-accent-600"
@@ -328,17 +366,35 @@ export default function SubscriptionPurchase() {
         <motion.div variants={fadeIn}>
           <section data-purchase-layout="tariffs">
             {catalogueNotices}
+            {selectionError && !showPurchaseForm && (
+              <p role="alert" className="text-sm text-error-400">
+                {t(selectionError)}
+              </p>
+            )}
+            {copiesEnabled && multiSubData && (
+              <TariffCopyChoiceSheet
+                tariff={choice}
+                restoreFocusTo={choiceTrigger.current}
+                copies={choice ? renewableCopies(choice, multiSubData.subscriptions) : []}
+                onRenew={(id) => navigate(`/subscriptions/${id}/renew`)}
+                onClose={() => setChoiceId(null)}
+                onBuyAnother={() => {
+                  setChoiceId(null);
+                  if (choice) selectTariff({ id: choice.id, asCopy: true });
+                }}
+              />
+            )}
 
             {/* Switch Tariff Preview Modal */}
             <SwitchTariffSheet
+              current={subscription ? { ...subscription, copyId } : undefined}
               open={switchTariffId !== null}
               tariffId={switchTariffId}
               subscriptionId={subscriptionId}
               tariffs={tariffs}
               onClose={() => setSwitchTariffId(null)}
               onExpiredFallback={(tariff) => {
-                setSelectedTariff(tariff);
-                setShowTariffPurchase(true);
+                selectTariff({ id: tariff.id });
               }}
             />
 
@@ -360,9 +416,14 @@ export default function SubscriptionPurchase() {
                 isTariffsMode={isTariffsMode}
                 isMultiTariff={isMultiTariff}
                 switchOnly={scopedSwitch}
+                subscriptionId={subscriptionId}
+                onChooseCopy={(tariff, trigger) => {
+                  choiceTrigger.current = trigger;
+                  setSelectionError(undefined);
+                  setChoiceId(tariff.id);
+                }}
                 onSelectTariff={(tariff) => {
-                  setSelectedTariff(tariff);
-                  setShowTariffPurchase(true);
+                  selectTariff({ id: tariff.id });
                 }}
                 onSwitchTariff={(tariffId) => setSwitchTariffId(tariffId)}
               />
@@ -370,9 +431,16 @@ export default function SubscriptionPurchase() {
               purchaseTariff && (
                 /* Tariff Purchase Form (extracted into its own component) */
                 <TariffPurchaseForm
-                  key={`${accountId}:${subscriptionId}:${purchaseTariff.id}`}
+                  key={`${purchaseTariff.id}:${asCopy}`}
                   tariff={purchaseTariff}
-                  subscriptionId={subscriptionId}
+                  asCopy={asCopy}
+                  onInvalidSelection={(key) => {
+                    setSelectionError(key);
+                    selectTariff(null);
+                    if (cisPaySetupTariff)
+                      navigate(`/subscriptions/${subscriptionId}`, { replace: true });
+                  }}
+                  subscriptionId={asCopy ? undefined : subscriptionId}
                   balanceKopeks={purchaseOptions?.balance_kopeks}
                   sbpPurchaseEnabled={
                     isTariffsMode &&
@@ -395,12 +463,16 @@ export default function SubscriptionPurchase() {
                   cispayPurchaseEnabled={
                     isTariffsMode && purchaseOptions.cispay_recurrent_enabled === true
                   }
-                  cispaySubscriptionId={resolveCisPayTarget(
-                    subscriptionId,
-                    subscription,
-                    purchaseTariff.id,
-                    isMultiTariff,
-                  )}
+                  cispaySubscriptionId={
+                    asCopy
+                      ? undefined
+                      : resolveCisPayTarget(
+                          subscriptionId,
+                          subscription,
+                          purchaseTariff.id,
+                          isMultiTariff,
+                        )
+                  }
                   payhotMethods={
                     hasBot53Contract() &&
                     !cisPaySetupTariff &&
@@ -408,19 +480,22 @@ export default function SubscriptionPurchase() {
                       ? purchaseOptions.payhot_recurrent_methods
                       : undefined
                   }
-                  payhotSubscriptionId={resolvePayHotTarget(
-                    subscriptionId,
-                    subscription,
-                    purchaseTariff.id,
-                    isMultiTariff,
-                  )}
+                  payhotSubscriptionId={
+                    asCopy
+                      ? undefined
+                      : resolvePayHotTarget(
+                          subscriptionId,
+                          subscription,
+                          purchaseTariff.id,
+                          isMultiTariff,
+                        )
+                  }
                   onBack={() => {
                     if (cisPaySetupTariff) {
                       navigate('/subscriptions/' + subscriptionId, { replace: true });
                       return;
                     }
-                    setShowTariffPurchase(false);
-                    setSelectedTariff(null);
+                    selectTariff(null);
                   }}
                 />
               )

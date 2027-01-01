@@ -3,13 +3,19 @@ import { useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { withdrawalApi } from '../api/withdrawals';
+import { useToast } from '@/components/Toast';
+import { getLocalizedApiErrorMessage } from '@/utils/api-error-display';
+import { refreshAfterWithdrawalChange } from '@/utils/withdrawalRefresh';
+import { hasBot54Contract } from '@/config/upstreamBotContract';
 import { useCurrency } from '../hooks/useCurrency';
 
 export default function ReferralWithdrawalRequest() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { formatWithCurrency, currencySymbol } = useCurrency();
+  const { showToast } = useToast();
+  const holdsAmount = hasBot54Contract();
+  const { formatWithCurrency, targetCurrency } = useCurrency();
 
   const [form, setForm] = useState({
     amount_rubles: 0,
@@ -28,11 +34,14 @@ export default function ReferralWithdrawalRequest() {
     }
   }, [balance, navigate]);
 
+  const [stepMismatch, setStepMismatch] = useState(false);
+  const minimum = balance ? balance.min_amount_kopeks / 100 : 0;
+  const available = balance ? balance.available_total / 100 : 0;
   const withdrawMutation = useMutation({
     mutationFn: withdrawalApi.create,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['withdrawal-balance'] });
-      queryClient.invalidateQueries({ queryKey: ['withdrawal-history'] });
+      refreshAfterWithdrawalChange(queryClient);
+      if (holdsAmount) showToast({ type: 'success', message: t('referral.withdrawal.heldToast') });
       navigate('/referral');
     },
   });
@@ -53,8 +62,9 @@ export default function ReferralWithdrawalRequest() {
         <h1 className="text-2xl font-bold text-dark-50">{t('referral.withdrawal.requestTitle')}</h1>
         <p className="text-sm text-dark-400">
           {t('referral.withdrawal.requestDesc', {
-            available: balance ? formatWithCurrency(balance.available_total / 100) : '',
+            available: balance ? formatWithCurrency(available) : '',
           })}
+          {balance && targetCurrency !== 'RUB' && ` (${available.toFixed(2)} ₽)`}
         </p>
       </header>
 
@@ -66,25 +76,33 @@ export default function ReferralWithdrawalRequest() {
             </label>
             <input
               id="rw-amount"
+              required
+              aria-describedby="rw-amount-hint"
+              aria-invalid={
+                form.amount_rubles !== 0 &&
+                (stepMismatch || form.amount_rubles < minimum || form.amount_rubles > available)
+              }
               type="number"
-              min={balance ? Math.ceil(balance.min_amount_kopeks / 100) : 0}
-              max={balance ? Math.floor(balance.available_total / 100) : 0}
+              min={minimum}
+              max={available}
+              step="0.01"
               className="input w-full"
               value={form.amount_rubles || ''}
-              onChange={(e) =>
+              onChange={(e) => {
+                setStepMismatch(e.target.validity.stepMismatch);
                 setForm({
                   ...form,
                   amount_rubles: e.target.value ? Number(e.target.value) : 0,
-                })
-              }
+                });
+              }}
               placeholder={t('referral.withdrawal.fields.amountPlaceholder', {
-                currency: currencySymbol,
+                currency: '₽',
               })}
             />
-            <p className="mt-1 text-xs text-dark-500">
+            <p id="rw-amount-hint" className="mt-1 text-xs text-dark-500">
               {t('referral.withdrawal.fields.amountHint', {
-                min: balance ? Math.ceil(balance.min_amount_kopeks / 100) : 0,
-                currency: currencySymbol,
+                min: minimum,
+                currency: '₽',
               })}
             </p>
           </div>
@@ -107,9 +125,17 @@ export default function ReferralWithdrawalRequest() {
           </div>
         </div>
 
+        {holdsAmount && (
+          <p className="text-sm text-dark-400">{t('referral.withdrawal.holdNotice')}</p>
+        )}
+
         {withdrawMutation.isError && (
-          <div className="rounded-lg bg-error-500/10 p-3 text-sm text-error-400">
-            {t('referral.withdrawal.requestError')}
+          <div role="alert" className="rounded-lg bg-error-500/10 p-3 text-sm text-error-400">
+            {getLocalizedApiErrorMessage(
+              withdrawMutation.error,
+              t('referral.withdrawal.requestError'),
+              t,
+            )}
           </div>
         )}
 

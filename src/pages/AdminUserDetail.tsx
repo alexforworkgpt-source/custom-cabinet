@@ -1,3 +1,4 @@
+import { usePanelSync } from './adminUserDetail/usePanelSync';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -10,9 +11,7 @@ import {
   type UserDetailResponse,
   type UserAvailableTariff,
   type UserListItem,
-  type UserPanelInfo,
   type UserNodeUsageResponse,
-  type PanelSyncStatusResponse,
   type UpdateSubscriptionRequest,
   type AdminUserGiftsResponse,
   type SubscriptionRequestRecord,
@@ -51,8 +50,22 @@ import {
 // ============ Main Page ============
 
 export default function AdminUserDetail() {
+  return <AdminUserDetailContent />;
+}
+
+export function AdminUserDetailContent({
+  privateUserId,
+  onPrivateClose,
+}: {
+  privateUserId?: number;
+  onPrivateClose?: () => void;
+} = {}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const exitUserDetail = useCallback(() => {
+    if (onPrivateClose) onPrivateClose();
+    else navigate('/admin/users');
+  }, [navigate, onPrivateClose]);
   const notify = useNotify();
   const confirmDeleteSubscription = useDestructiveConfirm();
   const { id } = useParams<{ id: string }>();
@@ -71,7 +84,9 @@ export default function AdminUserDetail() {
     },
     [setTabParams, tabParams],
   );
-  const [syncStatus, setSyncStatus] = useState<PanelSyncStatusResponse | null>(null);
+  const canReadHistory = usePermissionStore((s) => s.hasPermission('users:read'));
+  const canChangeBalance = usePermissionStore((s) => s.hasPermission('users:balance'));
+  const canSync = usePermissionStore((s) => s.hasPermission('users:sync'));
   const [tariffs, setTariffs] = useState<UserAvailableTariff[]>([]);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -83,8 +98,6 @@ export default function AdminUserDetail() {
   // effects moved into components/admin/userDetail/ReferralsTab.tsx)
 
   // Panel info & node usage
-  const [panelInfo, setPanelInfo] = useState<UserPanelInfo | null>(null);
-  const [panelInfoLoading, setPanelInfoLoading] = useState(false);
   const [nodeUsage, setNodeUsage] = useState<UserNodeUsageResponse | null>(null);
   const [nodeUsageDays, setNodeUsageDays] = useState(7);
 
@@ -146,7 +159,7 @@ export default function AdminUserDetail() {
   const [requestHistoryExpanded, setRequestHistoryExpanded] = useState(false);
   const [requestHistorySubId, setRequestHistorySubId] = useState<number | null>(null);
 
-  const userId = id ? parseInt(id, 10) : null;
+  const userId = privateUserId ?? (id ? parseInt(id, 10) : null);
 
   useEffect(() => {
     hasAutoSelectedSub.current = userId === null;
@@ -176,12 +189,18 @@ export default function AdminUserDetail() {
     setLoading(userQuery.isFetching);
   }, [userQuery.isFetching]);
 
+  const refreshStatus = (userQuery.error as { response?: { status: number } } | null)?.response
+    ?.status;
+  const balanceRefreshFailed =
+    activeTab === 'balance' &&
+    userQuery.isRefetchError &&
+    (!refreshStatus || refreshStatus === 408 || refreshStatus === 429 || refreshStatus >= 500);
   useEffect(() => {
-    if (userQuery.isError) {
+    if (userQuery.isError && !balanceRefreshFailed) {
       console.error('Failed to load user:', userQuery.error);
-      navigate('/admin/users');
+      exitUserDetail();
     }
-  }, [userQuery.isError, userQuery.error, navigate]);
+  }, [userQuery.isError, userQuery.error, balanceRefreshFailed, exitUserDetail]);
 
   const loadUser = useCallback(
     async () => {
@@ -200,12 +219,13 @@ export default function AdminUserDetail() {
   // includes the inputs that drive the request (userId / activeSubscriptionId)
   // so changing them auto-invalidates.
 
-  const syncStatusQuery = useQuery({
-    queryKey: ['admin-user-sync-status', userId, activeSubscriptionId] as const,
-    queryFn: () => adminUsersApi.getSyncStatus(userId as number, activeSubscriptionId ?? undefined),
-    enabled:
-      !!userId && !Number.isNaN(userId) && activeTab === 'sync' && hasPermission('users:sync'),
-  });
+  const { syncStatus, syncFailed, handleSyncFromPanel, handleSyncToPanel } = usePanelSync(
+    user,
+    activeSubscriptionId,
+    canSync && activeTab === 'sync' && user?.id === userId,
+    actionLoading,
+    setActionLoading,
+  );
   const tariffsQuery = useQuery({
     queryKey: ['admin-user-tariffs', userId] as const,
     queryFn: () => adminUsersApi.getAvailableTariffs(userId as number, true),
@@ -247,9 +267,6 @@ export default function AdminUserDetail() {
 
   // --- Sync each query's data + isFetching into existing state vars --------
   useEffect(() => {
-    if (syncStatusQuery.data) setSyncStatus(syncStatusQuery.data);
-  }, [syncStatusQuery.data]);
-  useEffect(() => {
     if (tariffsQuery.data) setTariffs(tariffsQuery.data.tariffs);
   }, [tariffsQuery.data]);
   // (ticketsQuery sync moved into TicketsTab.tsx)
@@ -258,10 +275,8 @@ export default function AdminUserDetail() {
     setReferralsLoading(referralsQuery.isFetching);
   }, [referralsQuery.data, referralsQuery.isFetching]);
   // (referralsListQuery sync moved into ReferralsTab.tsx)
-  useEffect(() => {
-    if (panelInfoQuery.data) setPanelInfo(panelInfoQuery.data);
-    setPanelInfoLoading(panelInfoQuery.isFetching);
-  }, [panelInfoQuery.data, panelInfoQuery.isFetching]);
+  const panelInfo = panelInfoQuery.data ?? null;
+  const panelInfoLoading = panelInfoQuery.isFetching;
   useEffect(() => {
     if (nodeUsageQuery.data) setNodeUsage(nodeUsageQuery.data);
   }, [nodeUsageQuery.data]);
@@ -282,14 +297,6 @@ export default function AdminUserDetail() {
   }, [promoGroupsQuery.data]);
 
   // --- Loader callbacks: thin refetch wrappers (signatures unchanged) ------
-
-  const loadSyncStatus = useCallback(
-    async () => {
-      await syncStatusQuery.refetch();
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [syncStatusQuery.refetch],
-  );
 
   // (loadTickets / loadTicketDetail moved into TicketsTab.tsx)
 
@@ -351,10 +358,10 @@ export default function AdminUserDetail() {
 
   useEffect(() => {
     if (!userId || Number.isNaN(userId)) {
-      navigate('/admin/users');
+      exitUserDetail();
     }
     // user data is auto-loaded by userQuery (enabled when userId is valid)
-  }, [userId, navigate]);
+  }, [userId, exitUserDetail]);
 
   // Reload request history when the request-history subscription selector changes
   // biome-ignore lint/correctness/useExhaustiveDependencies: Expansion loads in SubscriptionTab; only selector changes should reload here.
@@ -424,45 +431,6 @@ export default function AdminUserDetail() {
       await loadUser();
     } catch (error) {
       console.error('Failed to unblock user:', error);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleSyncFromPanel = async () => {
-    if (!userId) return;
-    setActionLoading(true);
-    try {
-      await adminUsersApi.syncFromPanel(
-        userId,
-        {
-          update_subscription: true,
-          update_traffic: true,
-        },
-        activeSubscriptionId ?? undefined,
-      );
-      await loadUser();
-      await loadSyncStatus();
-    } catch (error) {
-      console.error('Failed to sync from panel:', error);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleSyncToPanel = async () => {
-    if (!userId) return;
-    setActionLoading(true);
-    try {
-      await adminUsersApi.syncToPanel(
-        userId,
-        { create_if_missing: true },
-        activeSubscriptionId ?? undefined,
-      );
-      await loadUser();
-      await loadSyncStatus();
-    } catch (error) {
-      console.error('Failed to sync to panel:', error);
     } finally {
       setActionLoading(false);
     }
@@ -603,13 +571,13 @@ export default function AdminUserDetail() {
 
   // Auto-select first subscription when user loads (one-time init)
   useEffect(() => {
-    if (user && userSubscriptions.length > 0 && !hasAutoSelectedSub.current) {
+    if (user && user.id === userId && userSubscriptions.length > 0 && !hasAutoSelectedSub.current) {
       const activeSub = userSubscriptions.find((s) => s.is_active) ?? userSubscriptions[0];
       setActiveSubscriptionId(activeSub.id);
       setRequestHistorySubId(activeSub.id);
       hasAutoSelectedSub.current = true;
     }
-  }, [user, userSubscriptions]);
+  }, [user, userId, userSubscriptions]);
 
   const currentTariff = tariffs.find((t) => t.id === selectedSub?.tariff_id) || null;
 
@@ -708,7 +676,7 @@ export default function AdminUserDetail() {
       const confirmed = await confirmDeleteSubscription(
         t(
           'admin.users.detail.subscription.forceDeleteWarning',
-          'Активная платная подписка «{{name}}» и её устройства будут удалены безвозвратно. Все связанные автоплатежи будут отменены до удаления.',
+          'Активная полная подписка «{{name}}» и её устройства будут удалены безвозвратно. Все связанные автоплатежи будут отменены до удаления.',
           { name: selectedSubDeletionDecision.subscriptionName },
         ),
         t('admin.users.detail.subscription.forceDeleteButton', 'Удалить безвозвратно'),
@@ -734,17 +702,21 @@ export default function AdminUserDetail() {
       await loadUser();
     } catch (err) {
       notify.error(
-        getAdminSubscriptionDeletionErrorMessage(err, {
-          conflict: t(
-            'admin.users.detail.subscription.deleteConflict',
-            'Подписку нельзя удалить в её текущем состоянии',
-          ),
-          notFound: t(
-            'admin.users.detail.subscription.deleteNotFound',
-            'Подписка не найдена или уже удалена',
-          ),
-          fallback: t('admin.users.userActions.error'),
-        }),
+        getAdminSubscriptionDeletionErrorMessage(
+          err,
+          {
+            conflict: t(
+              'admin.users.detail.subscription.deleteConflict',
+              'Подписку нельзя удалить в её текущем состоянии',
+            ),
+            notFound: t(
+              'admin.users.detail.subscription.deleteNotFound',
+              'Подписка не найдена или уже удалена',
+            ),
+            fallback: t('admin.users.userActions.error'),
+          },
+          t,
+        ),
         t('common.error'),
       );
     } finally {
@@ -777,7 +749,7 @@ export default function AdminUserDetail() {
       const result = await adminUsersApi.fullDeleteUser(userId);
       if (result.success) {
         notify.success(t('admin.users.userActions.success.delete'), t('common.success'));
-        navigate('/admin/users');
+        exitUserDetail();
       } else {
         notify.error(result.message || t('admin.users.userActions.error'), t('common.error'));
       }
@@ -831,7 +803,8 @@ export default function AdminUserDetail() {
     }
   };
 
-  if (loading) {
+  // Keep the dispute confirmation or result visible during a background refresh.
+  if (loading && !(activeTab === 'balance' && user?.id === userId)) {
     return (
       <PageSkeleton
         variant="admin"
@@ -849,7 +822,7 @@ export default function AdminUserDetail() {
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4">
         <p className="text-dark-400">{t('admin.users.notFound')}</p>
         <button
-          onClick={() => navigate('/admin/users')}
+          onClick={exitUserDetail}
           className="rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600"
         >
           {t('common.back')}
@@ -862,17 +835,17 @@ export default function AdminUserDetail() {
     <div className="animate-fade-in">
       {/* Header */}
       <div className="mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <AdminBackButton to="/admin/users" />
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-accent-500 to-accent-700 text-lg font-bold text-white">
+        <div className="flex min-w-0 items-center gap-3">
+          {!onPrivateClose && <AdminBackButton to="/admin/users" />}
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-500 to-accent-700 text-lg font-bold text-white">
             {user.first_name?.[0] || user.username?.[0] || '?'}
           </div>
-          <div>
+          <div className="min-w-0 break-words">
             <div className="font-semibold text-dark-100">{user.full_name}</div>
-            <div className="flex items-center gap-2 text-sm text-dark-400">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-dark-400">
               <TelegramIcon />
               {user.telegram_id}
-              {user.username && <span>@{user.username}</span>}
+              {user.username && <span className="min-w-0">@{user.username}</span>}
             </div>
             <div className="mt-1 flex flex-wrap gap-1.5 text-xs text-dark-500">
               <span>{t(`admin.users.detail.salesMode.${salesMode}`)}</span>
@@ -888,11 +861,13 @@ export default function AdminUserDetail() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <EmailBroadcastAction
-            userId={user.id}
-            email={user.email}
-            emailVerified={user.email_verified}
-          />
+          {!onPrivateClose && (
+            <EmailBroadcastAction
+              userId={user.id}
+              email={user.email}
+              emailVerified={user.email_verified}
+            />
+          )}
           <button onClick={loadUser} className="rounded-lg p-2 transition-colors hover:bg-dark-700">
             <RefreshIcon className={loading ? 'animate-spin' : ''} />
           </button>
@@ -904,28 +879,26 @@ export default function AdminUserDetail() {
         className="scrollbar-hide -mx-4 mb-6 flex gap-2 overflow-x-auto px-4 py-1"
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
-        {USER_DETAIL_TABS.filter((tab) => tab !== 'sync' || hasPermission('users:sync')).map(
-          (tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-medium transition-all ${
-                activeTab === tab
-                  ? 'bg-accent-500/15 text-accent-400 ring-1 ring-accent-500/30'
-                  : 'bg-dark-800/50 text-dark-400 active:bg-dark-700'
-              }`}
-            >
-              {tab === 'info' && t('admin.users.detail.tabs.info')}
-              {tab === 'subscription' && t('admin.users.detail.tabs.subscription')}
-              {tab === 'balance' && t('admin.users.detail.tabs.balance')}
-              {tab === 'sync' && t('admin.users.detail.tabs.sync')}
-              {tab === 'tickets' && t('admin.users.detail.tabs.tickets')}
-              {tab === 'gifts' && t('admin.users.detail.tabs.gifts')}
-              {tab === 'referrals' && t('admin.users.detail.tabs.referrals')}
-              {tab === 'activity' && t('admin.users.detail.tabs.activity')}
-            </button>
-          ),
-        )}
+        {USER_DETAIL_TABS.filter((tab) => tab !== 'sync' || canSync).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-medium transition-all ${
+              activeTab === tab
+                ? 'bg-accent-500/15 text-accent-400 ring-1 ring-accent-500/30'
+                : 'bg-dark-800/50 text-dark-400 active:bg-dark-700'
+            }`}
+          >
+            {tab === 'info' && t('admin.users.detail.tabs.info')}
+            {tab === 'subscription' && t('admin.users.detail.tabs.subscription')}
+            {tab === 'balance' && t('admin.users.detail.tabs.balance')}
+            {tab === 'sync' && t('admin.users.detail.tabs.sync')}
+            {tab === 'tickets' && t('admin.users.detail.tabs.tickets')}
+            {tab === 'gifts' && t('admin.users.detail.tabs.gifts')}
+            {tab === 'referrals' && t('admin.users.detail.tabs.referrals')}
+            {tab === 'activity' && t('admin.users.detail.tabs.activity')}
+          </button>
+        ))}
       </div>
 
       {/* Content */}
@@ -933,6 +906,7 @@ export default function AdminUserDetail() {
         {/* Info Tab */}
         {activeTab === 'info' && (
           <InfoTab
+            allowUserNavigation={!onPrivateClose}
             user={user}
             hasPermission={hasPermission}
             formatDate={formatDate}
@@ -1039,8 +1013,14 @@ export default function AdminUserDetail() {
         )}
 
         {/* Balance Tab */}
-        {activeTab === 'balance' && userId && (
+        {balanceRefreshFailed && (
+          <p role="alert" className="mb-3 text-sm text-error-400">
+            {t('admin.users.detail.balance.refreshError')}
+          </p>
+        )}
+        {activeTab === 'balance' && canReadHistory && userId && user.id === userId && (
           <BalanceTab
+            key={`${userId}-${canChangeBalance}`}
             user={user}
             userId={userId}
             hasPermission={hasPermission}
@@ -1050,10 +1030,11 @@ export default function AdminUserDetail() {
         )}
 
         {/* Sync Tab */}
-        {activeTab === 'sync' && (
+        {activeTab === 'sync' && canSync && user.id === userId && (
           <SyncTab
             user={user}
             syncStatus={syncStatus}
+            syncFailed={syncFailed}
             userSubscriptions={userSubscriptions}
             activeSubscriptionId={activeSubscriptionId}
             onActiveSubscriptionChange={setActiveSubscriptionId}
@@ -1075,13 +1056,18 @@ export default function AdminUserDetail() {
             giftsLoading={giftsLoading}
             giftsData={giftsData}
             locale={locale}
-            onNavigateToUser={(id) => navigate(`/admin/users/${id}`)}
+            onNavigateToUser={onPrivateClose ? undefined : (id) => navigate(`/admin/users/${id}`)}
           />
         )}
 
         {/* Referrals Tab */}
         {activeTab === 'referrals' && user && userId && (
-          <ReferralsTab user={user} userId={userId} onUserRefresh={loadUser} />
+          <ReferralsTab
+            user={user}
+            userId={userId}
+            onUserRefresh={loadUser}
+            allowUserNavigation={!onPrivateClose}
+          />
         )}
 
         {/* Activity Tab */}

@@ -7,6 +7,7 @@ export interface User {
   last_name: string | null;
   email: string | null;
   email_verified: boolean;
+  email_proven?: boolean;
   balance_kopeks: number;
   balance_rubles: number;
   referral_code: string | null;
@@ -37,6 +38,7 @@ export interface CampaignBonusInfo {
 
 // Auth types
 export interface AuthResponse {
+  password_cleared?: boolean;
   access_token: string;
   refresh_token: string;
   token_type: string;
@@ -373,6 +375,7 @@ export interface TariffsPurchaseOptions {
   has_subscription?: boolean;
   // Multi-tariff: all available tariffs already purchased
   all_tariffs_purchased?: boolean;
+  tariff_copies_enabled?: boolean;
   // СБП-оформление (Platega recurrent): показывать кнопку «Оформить с
   // автооплатой СБП» рядом с покупкой с баланса
   platega_recurrent_enabled?: boolean;
@@ -490,6 +493,7 @@ export interface ReferralInfo {
   available_balance_kopeks: number;
   available_balance_rubles: number;
   withdrawn_kopeks: number;
+  maturing_kopeks?: number;
 }
 
 export interface ReferralTerms {
@@ -656,6 +660,12 @@ export interface TicketMediaItem {
   type: 'photo' | 'video' | 'document';
   file_id: string;
   caption?: string | null;
+}
+
+export interface TicketMediaItemResponse {
+  type: string;
+  file_id: string;
+  caption?: string | null;
   /** Signed, expiring download token (response only). */
   token?: string | null;
 }
@@ -670,7 +680,7 @@ export interface TicketMessage {
   /** Signed, expiring download token for the legacy single media_file_id. */
   media_token?: string | null;
   media_caption: string | null;
-  media_items?: TicketMediaItem[] | null;
+  media_items?: TicketMediaItemResponse[] | null;
   created_at: string;
 }
 
@@ -820,6 +830,7 @@ export interface SavedCard {
 }
 
 export interface SavedCardsResponse {
+  topup_enabled?: boolean;
   cards: SavedCard[];
   recurrent_enabled: boolean;
 }
@@ -942,8 +953,14 @@ export interface LinkCallbackResponse {
   merge_token: string | null;
 }
 
-export interface ServerCompleteResponse extends LinkCallbackResponse {
+export interface ServerConfirmResponse extends LinkCallbackResponse {
   provider: string;
+  provider_email?: string | null;
+}
+
+export interface ServerCompleteResponse extends ServerConfirmResponse {
+  confirmation_required?: boolean;
+  confirmation_code?: string | null;
 }
 
 // Account Merge

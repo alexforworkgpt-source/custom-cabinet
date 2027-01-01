@@ -23,7 +23,10 @@ export function useCurrency() {
   const { data: exchangeRates = DEFAULT_RATES, isPending: isRatesPending } = useQuery({
     queryKey: ['exchange-rates'],
     queryFn: currencyApi.getExchangeRates,
-    staleTime: 60 * 60 * 1000, // 1 hour
+    // The API returns the shared fallback object for an unusable quote.
+    // Preserve its identity so a new screen can retry instead of waiting an hour.
+    structuralSharing: false,
+    staleTime: (query) => (query.state.data === DEFAULT_RATES ? 0 : 60 * 60 * 1000),
     refetchOnWindowFocus: false,
     retry: 2,
   });

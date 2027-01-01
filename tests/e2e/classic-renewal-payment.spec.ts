@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { prepareAuthenticatedPage } from './cabinetTestHarness';
+import { prepareAuthenticatedPage, supportsRenewalOperations } from './cabinetTestHarness';
 
 import { responses, subscription } from './classicRenewalFixture';
 
 test('retries balance renewal with the same operation and confirmed term @critical-flow', async ({
   page,
 }) => {
-  test.skip(process.env.VITE_UPSTREAM_BOT_SHA !== '64beb370e6d69b23d3b651f91033f3b72e9e1f56');
+  test.skip(!supportsRenewalOperations);
   await prepareAuthenticatedPage(page, {
     language: 'ru',
     responses: {
@@ -30,6 +30,7 @@ test('retries balance renewal with the same operation and confirmed term @critic
   await page.getByRole('button', { name: /^30 дней/ }).click();
   await page.getByRole('button', { name: 'Оплатить', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Операция могла выполниться');
+  expect(attempts).toHaveLength(1);
   await page.getByRole('button', { name: 'Повторить', exact: true }).click();
   await expect(page).toHaveURL('/subscriptions/42');
   expect(attempts).toHaveLength(2);

@@ -1,5 +1,7 @@
+import { useWithdrawalApproval } from '@/hooks/useWithdrawalApproval';
+import { usePermissionStore } from '@/store/permissions';
 import { useParams, useNavigate } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { withdrawalApi } from '../api/withdrawals';
 import { AdminBackButton } from '../components/admin';
@@ -13,21 +15,16 @@ import {
   getRiskLevelColor,
 } from '../utils/withdrawalUtils';
 
-// Type for parsed risk analysis
-interface RiskAnalysis {
-  flags?: string[];
-  balance_stats?: Record<string, unknown>;
-  referral_deposits?: Record<string, unknown>;
-  suspicious_referrals?: Record<string, unknown>;
-  earnings_by_reason?: Record<string, unknown>;
-  [key: string]: unknown;
-}
+import { WithdrawalBadges } from '@/components/admin/WithdrawalBadges';
+import { parseRiskAnalysis } from '@/utils/withdrawalRisk';
 
 export default function AdminWithdrawalDetail() {
+  const canApprove = usePermissionStore((state) => state.hasPermission('withdrawals:approve'));
+  const canReject = usePermissionStore((state) => state.hasPermission('withdrawals:reject'));
   const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+
   const { formatWithCurrency } = useCurrency();
 
   // Fetch detail
@@ -42,20 +39,10 @@ export default function AdminWithdrawalDetail() {
   });
 
   // Mutations
-  const approveMutation = useMutation({
-    mutationFn: () => withdrawalApi.approve(Number(id)),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-withdrawal-detail', id] });
-      queryClient.invalidateQueries({ queryKey: ['admin-withdrawals'] });
-    },
-  });
-
+  const approval = useWithdrawalApproval(id, detail);
   const completeMutation = useMutation({
     mutationFn: () => withdrawalApi.complete(Number(id)),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-withdrawal-detail', id] });
-      queryClient.invalidateQueries({ queryKey: ['admin-withdrawals'] });
-    },
+    onSuccess: approval.refresh,
   });
 
   // Loading
@@ -93,10 +80,7 @@ export default function AdminWithdrawalDetail() {
   const badge = getWithdrawalStatusBadge(detail.status);
   const riskColor = getRiskColor(detail.risk_score);
 
-  // Parse risk analysis
-  const riskAnalysis = (detail.risk_analysis || {}) as RiskAnalysis;
-  const flags = riskAnalysis.flags || [];
-
+  const { flags, sections: riskSections } = parseRiskAnalysis(detail.risk_analysis);
   const riskLevelKey = detail.risk_level;
   const riskLevelBadge = getRiskLevelColor(riskLevelKey);
 
@@ -110,12 +94,13 @@ export default function AdminWithdrawalDetail() {
             <h1 className="text-xl font-semibold text-dark-100">
               {t('admin.withdrawals.detail.title')} #{detail.id}
             </h1>
-            <div className="mt-1 flex items-center gap-2">
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <WithdrawalBadges item={detail} showHint />
               <span className={`rounded px-2 py-0.5 text-xs ${badge.bgColor} ${badge.color}`}>
                 {t(badge.labelKey)}
               </span>
               <span className="font-semibold text-dark-100">
-                {formatWithCurrency(detail.amount_kopeks / 100, 0)}
+                {formatWithCurrency(detail.amount_kopeks / 100)}
               </span>
             </div>
           </div>
@@ -133,7 +118,7 @@ export default function AdminWithdrawalDetail() {
               {t('admin.withdrawals.detail.requestedAmount')}
             </div>
             <div className="text-lg font-bold text-accent-400">
-              {formatWithCurrency(detail.amount_kopeks / 100, 0)}
+              {formatWithCurrency(detail.amount_kopeks / 100)}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -213,11 +198,13 @@ export default function AdminWithdrawalDetail() {
                 </span>
                 <span className={`text-lg font-bold ${riskColor.text}`}>{detail.risk_score}</span>
               </div>
-              <span
-                className={`rounded px-2 py-0.5 text-xs ${riskLevelBadge.bg} ${riskLevelBadge.text}`}
-              >
-                {t(`admin.withdrawals.detail.riskLevel.${riskLevelKey}`)}
-              </span>
+              {riskLevelKey && (
+                <span
+                  className={`rounded px-2 py-0.5 text-xs ${riskLevelBadge.bg} ${riskLevelBadge.text}`}
+                >
+                  {t(`admin.withdrawals.detail.riskLevel.${riskLevelKey}`)}
+                </span>
+              )}
             </div>
             <div className="h-3 w-full overflow-hidden rounded-full bg-dark-700">
               <div
@@ -248,63 +235,45 @@ export default function AdminWithdrawalDetail() {
           )}
 
           {/* Detailed Breakdown */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {riskAnalysis.balance_stats && (
-              <div className="rounded-lg bg-dark-700/50 p-3">
-                <div className="mb-2 text-sm font-medium text-dark-300">
-                  {t('admin.withdrawals.detail.balanceStats')}
-                </div>
-                {Object.entries(riskAnalysis.balance_stats).map(([key, value]) => (
-                  <div key={key} className="flex items-center justify-between text-xs">
-                    <span className="text-dark-500">{key}</span>
-                    <span className="text-dark-300">{String(value)}</span>
+          {riskSections.length > 0 && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {riskSections.map((section) => (
+                <div key={section.id} className="rounded-lg bg-dark-700/50 p-3">
+                  <div className="mb-2 text-sm font-medium text-dark-300">
+                    {t(section.titleKey)}
                   </div>
-                ))}
-              </div>
-            )}
-
-            {riskAnalysis.referral_deposits && (
-              <div className="rounded-lg bg-dark-700/50 p-3">
-                <div className="mb-2 text-sm font-medium text-dark-300">
-                  {t('admin.withdrawals.detail.referralDeposits')}
+                  <ul className="space-y-1.5">
+                    {section.rows.map((row, index) => (
+                      <li key={`${section.id}-${index}`} className="text-xs">
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="min-w-0 text-dark-500 [overflow-wrap:anywhere]">
+                            {row.label.key
+                              ? t(row.label.key, { defaultValue: row.label.fallback })
+                              : row.label.fallback}
+                          </span>
+                          <span className="shrink-0 whitespace-nowrap text-dark-300">
+                            {row.kopeks !== undefined
+                              ? formatWithCurrency(row.kopeks / 100)
+                              : row.count !== undefined
+                                ? row.count
+                                : null}
+                            {row.times !== undefined && (
+                              <span className="ml-1 text-dark-500">
+                                {t('admin.withdrawals.detail.risk.times', { count: row.times })}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        {row.note && (
+                          <div className="mt-0.5 text-[11px] text-warning-400">{row.note}</div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                {Object.entries(riskAnalysis.referral_deposits).map(([key, value]) => (
-                  <div key={key} className="flex items-center justify-between text-xs">
-                    <span className="text-dark-500">{key}</span>
-                    <span className="text-dark-300">{String(value)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {riskAnalysis.suspicious_referrals && (
-              <div className="rounded-lg bg-dark-700/50 p-3">
-                <div className="mb-2 text-sm font-medium text-dark-300">
-                  {t('admin.withdrawals.detail.suspiciousReferrals')}
-                </div>
-                {Object.entries(riskAnalysis.suspicious_referrals).map(([key, value]) => (
-                  <div key={key} className="flex items-center justify-between text-xs">
-                    <span className="text-dark-500">{key}</span>
-                    <span className="text-dark-300">{String(value)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {riskAnalysis.earnings_by_reason && (
-              <div className="rounded-lg bg-dark-700/50 p-3">
-                <div className="mb-2 text-sm font-medium text-dark-300">
-                  {t('admin.withdrawals.detail.earningsByReason')}
-                </div>
-                {Object.entries(riskAnalysis.earnings_by_reason).map(([key, value]) => (
-                  <div key={key} className="flex items-center justify-between text-xs">
-                    <span className="text-dark-500">{key}</span>
-                    <span className="text-dark-300">{String(value)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Admin Comment Section */}
@@ -331,36 +300,51 @@ export default function AdminWithdrawalDetail() {
           </div>
         )}
 
+        {detail.status === 'pending' && approval.warning && (
+          <p className="rounded-lg bg-warning-500/10 p-3 text-sm text-warning-400">
+            {approval.warning}
+          </p>
+        )}
+        {approval.error && (
+          <p role="alert" className="text-sm text-error-400">
+            {approval.error}
+          </p>
+        )}
         {/* Action Buttons */}
-        {detail.status === 'pending' && (
+        {detail.status === 'pending' && !approval.submitted && (canApprove || canReject) && (
           <div className="flex gap-3">
-            <button
-              onClick={() => approveMutation.mutate()}
-              disabled={approveMutation.isPending}
-              className="flex-1 rounded-lg bg-success-500 px-4 py-3 font-medium text-white transition-colors hover:bg-success-600 disabled:opacity-50"
-            >
-              {approveMutation.isPending
-                ? t('admin.withdrawals.detail.approving')
-                : t('admin.withdrawals.detail.approve')}
-            </button>
-            <button
-              onClick={() =>
-                navigate(`/admin/withdrawals/${id}/reject`, {
-                  state: {
-                    amountKopeks: detail.amount_kopeks,
-                    username: detail.username,
-                    firstName: detail.first_name,
-                  },
-                })
-              }
-              className="flex-1 rounded-lg bg-error-500 px-4 py-3 font-medium text-white transition-colors hover:bg-error-600"
-            >
-              {t('admin.withdrawals.detail.reject')}
-            </button>
+            {canApprove && (
+              <button
+                onClick={approval.approve}
+                disabled={approval.isPending || approval.incomplete}
+                className="flex-1 rounded-lg bg-success-500 px-4 py-3 font-medium text-white transition-colors hover:bg-success-600 disabled:opacity-50"
+              >
+                {approval.isPending
+                  ? t('admin.withdrawals.detail.approving')
+                  : t('admin.withdrawals.detail.approve')}
+              </button>
+            )}
+            {canReject && (
+              <button
+                onClick={() =>
+                  navigate(`/admin/withdrawals/${id}/reject`, {
+                    state: {
+                      amountKopeks: detail.amount_kopeks,
+                      username: detail.username,
+                      firstName: detail.first_name,
+                    },
+                  })
+                }
+                disabled={approval.isPending}
+                className="flex-1 rounded-lg bg-error-500 px-4 py-3 font-medium text-white transition-colors hover:bg-error-600"
+              >
+                {t('admin.withdrawals.detail.reject')}
+              </button>
+            )}
           </div>
         )}
 
-        {detail.status === 'approved' && (
+        {detail.status === 'approved' && canApprove && (
           <div>
             <button
               onClick={() => completeMutation.mutate()}

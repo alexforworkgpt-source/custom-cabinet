@@ -296,7 +296,9 @@ test('keeps the reply field in place while the first message loads', async ({ pa
   }
 });
 
-test('mobile ticket photos stay compact and open in full screen', async ({ page }) => {
+test('mobile ticket photos stay compact and remain open after dismissing a notification', async ({
+  page,
+}) => {
   test.skip((page.viewportSize()?.width ?? 0) >= 640, 'Mobile thumbnail size');
   const ticket = makeTicket(42, 'Request with a photo', 'Here is the screenshot');
   const caption = 'Attached screenshot';
@@ -321,6 +323,10 @@ test('mobile ticket photos stay compact and open in full screen', async ({ page 
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="450"><rect width="600" height="450" fill="navy"/></svg>',
     }),
   );
+  let notify: (() => void) | undefined;
+  await page.routeWebSocket('**/api/cabinet/ws**', (socket) => {
+    notify = () => socket.send(JSON.stringify({ type: 'subscription.renewed' }));
+  });
   await page.goto('/support');
   await page.getByRole('button', { name: /Request with a photo/ }).click();
   const preview = page.getByRole('button', { name: caption });
@@ -334,6 +340,13 @@ test('mobile ticket photos stay compact and open in full screen', async ({ page 
   await preview.click();
   await expect(images).toHaveCount(2);
   expect((await measure(images.last())).width).toBeGreaterThan(size.width);
+  await expect.poll(() => Boolean(notify)).toBe(true);
+  notify?.();
+  const renewal = page.getByRole('dialog', { name: 'Subscription renewed!' });
+  await expect(renewal.getByLabel('Close', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(renewal).toBeHidden();
+  await expect(images).toHaveCount(2);
   await page.keyboard.press('Escape');
   await expect(images).toHaveCount(1);
 });
@@ -477,4 +490,81 @@ test('keeps long URL and base64 user messages within 320px and 375px viewports @
   }
 
   expect([...unexpectedApiRequests]).toEqual([]);
+});
+
+test('scrolls once to each opened support panel only below 1024', async ({ page }) => {
+  const ticket = makeTicket(42, 'Request for help', 'First message');
+  await prepareAuthenticatedPage(page, { responses: supportResponses(ticket) });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (options) {
+      if (this.querySelector('textarea'))
+        document.body.dataset.scrolls = String(1 + Number(document.body.dataset.scrolls ?? 0));
+      scroll.call(this, options);
+    };
+  });
+  await page.goto('/support');
+  const narrow = (page.viewportSize()?.width ?? 0) < 1024;
+  await page.getByRole('button', { name: /Request for help/ }).click();
+  await expect(page.getByText('First message', { exact: true })).toBeVisible();
+  const count = () => page.evaluate(() => Number(document.body.dataset.scrolls ?? 0));
+  await expect.poll(count, { timeout: 2000 }).toBe(narrow ? 1 : 0);
+  await page.getByRole('button', { name: 'New Ticket', exact: true }).click();
+  await expect.poll(count, { timeout: 2000 }).toBe(narrow ? 2 : 0);
+});
+
+test('expired document stays in the ticket and a fresh token downloads the file @critical-flow', async ({
+  page,
+}) => {
+  const ticket = makeTicket(42, 'Request with a file', 'Document');
+  const media = '/api/cabinet/media/fixture-doc';
+  const requests: string[] = [];
+  let token = 'old';
+  await prepareAuthenticatedPage(page, { responses: supportResponses(ticket) });
+  await page.route('**/api/cabinet/tickets/42', (route) =>
+    route.fulfill({
+      json: {
+        ...ticket.detail,
+        messages: [
+          {
+            ...ticket.detail.messages[0],
+            has_media: true,
+            media_items: [{ type: 'document', file_id: 'fixture-doc', caption: 'Receipt', token }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**' + media + '?*', (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url.search);
+    return route.fulfill(
+      url.search === '?token=new'
+        ? {
+            contentType: 'text/plain',
+            headers: { 'Content-Disposition': 'attachment; filename="receipt.txt"' },
+            body: 'local receipt',
+          }
+        : { status: 404, json: { detail: 'expired' } },
+    );
+  });
+  const open = async () => {
+    await page.goto('/support');
+    await page.getByRole('button', { name: /Request with a file/ }).click();
+    await page.getByRole('link', { name: 'Receipt' }).click();
+  };
+  await open();
+  await expect(page.getByText('Attachment unavailable. Reload the ticket.')).toBeVisible({
+    timeout: 2000,
+  });
+  await expect(page.getByText('Receipt', { exact: true })).toBeVisible();
+  expect(page.context().pages()).toHaveLength(1);
+  token = 'new';
+  const download = page.waitForEvent('download', { timeout: 8000 });
+  await open();
+  const receipt = await download;
+  expect(await receipt.failure()).toBeNull();
+  expect(receipt.suggestedFilename()).toBe('receipt.txt');
+  expect(requests).toEqual(['?token=old', '?token=new']);
 });

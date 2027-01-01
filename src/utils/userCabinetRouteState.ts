@@ -94,6 +94,8 @@ export function getDirectConnectionBackPath(search: string): string | null {
 }
 
 export function getDirectCabinetBackPath(pathname: string, search: string): string | null {
+  // A single visible raffle redirects straight back to its detail.
+  if (/^[/]raffles[/](?:[0-9]+|profile)[/]?$/.test(pathname)) return '/profile';
   if (pathname === '/connection') {
     const connectionBackPath = getDirectConnectionBackPath(search);
     if (connectionBackPath) return connectionBackPath;

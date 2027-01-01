@@ -24,6 +24,10 @@ test('renders the admin server heading without invalid nested HTML', async ({ pa
   const { unexpectedApiRequests } = await prepareAuthenticatedPage(page, {
     responses: {
       ...adminAccessResponses,
+      '/api/cabinet/auth/me/permissions': {
+        ...adminAccessResponses['/api/cabinet/auth/me/permissions'],
+        permissions: ['servers:read', 'servers:edit'],
+      },
       '/api/cabinet/admin/servers/1': {
         id: 1,
         squad_uuid: '00000000-0000-4000-8000-000000000001',

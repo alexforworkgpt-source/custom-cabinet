@@ -107,6 +107,7 @@ it('has contact labels in every locale', () => {
 });
 
 it('retains the previous request when the target contract is not configured', async () => {
+  vi.stubEnv('VITE_UPSTREAM_BOT_SHA', '');
   vi.stubEnv('VITE_UPSTREAM_BOT_CONTRACT', '');
   render(
     <QueryClientProvider

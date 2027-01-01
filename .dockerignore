@@ -5,6 +5,9 @@ node_modules
 dist
 build
 
+# Local API mock and prototype
+.local-mock
+
 # Development files
 .git
 .gitignore

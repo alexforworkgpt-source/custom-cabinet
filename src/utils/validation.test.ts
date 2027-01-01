@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isValidEmail } from './validation';
+import { isValidEmail, isPasswordTooLong } from './validation';
 
 describe('isValidEmail', () => {
   it('accepts common addresses', () => {
@@ -14,4 +14,11 @@ describe('isValidEmail', () => {
     expect(isValidEmail('user @example.com')).toBe(false);
     expect(isValidEmail('user@exa mple.com')).toBe(false);
   });
+});
+
+it('accepts 72 UTF-8 bytes but rejects even one extra byte', () => {
+  const full = 'я'.repeat(34) + '😀';
+  expect(isPasswordTooLong(full)).toBe(false);
+  expect(isPasswordTooLong(`${full}a`)).toBe(true);
+  expect(isPasswordTooLong('a'.repeat(73))).toBe(true);
 });

@@ -56,6 +56,7 @@ async function mockTelegramLogin(
   poll: (route: Route) => Promise<void>,
   widgetScriptFails = false,
   expiresIn = 300,
+  issueSecret = true,
 ) {
   let deepLinkRequestCount = 0;
 
@@ -85,6 +86,7 @@ async function mockTelegramLogin(
         status: 200,
         json: {
           token: `pending-token-${deepLinkRequestCount}`,
+          poll_secret: issueSecret ? `private-poll-${deepLinkRequestCount}` : undefined,
           bot_username: 'test_bot',
           expires_in: expiresIn,
         },
@@ -223,4 +225,185 @@ test('Telegram widget script failure automatically falls back to deep-link login
     'https://t.me/test_bot?start=webauth_pending-token-1',
   );
   await expect.poll(telegram.getDeepLinkRequestCount).toBe(1);
+});
+
+const manual = (page: Page) => page.getByRole('button', { name: 'Login via bot' });
+const returnToPage = (page: Page) =>
+  page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+test('two pages keep poll credentials separate and returning from Telegram resumes only the original attempt', async ({
+  context,
+  page,
+}) => {
+  const other = await context.newPage();
+  const leaks: string[] = [];
+  for (const tab of [page, other]) {
+    tab.on('console', (message) => {
+      if (message.text().includes('private-poll-')) leaks.push('console');
+    });
+    tab.on('request', (request) => {
+      if (request.url().includes('private-poll-')) leaks.push('URL');
+    });
+  }
+  // Both pages share one clock. Advance it once, after both links are ready.
+  await context.clock.install();
+  const polls: unknown[] = [];
+  const login = await mockTelegramLogin(page, async (route) => {
+    polls.push(route.request().postDataJSON());
+    if (polls.length === 1) {
+      await route.fulfill({ status: 202, json: { detail: 'Waiting for confirmation' } });
+    } else {
+      await route.fulfill({ status: 200, json: deepLinkAuthResponse });
+    }
+  });
+  const foreign: unknown[] = [];
+  // Same public token, but the second document has not received its private part.
+  await mockTelegramLogin(
+    other,
+    async (route) => {
+      foreign.push(route.request().postDataJSON());
+      await route.fulfill({ status: 410, json: { detail: 'Token expired or not found' } });
+    },
+    false,
+    300,
+    false,
+  );
+
+  await page.goto('/login?campaign=spring');
+  await manual(page).click();
+  await expect(page.getByRole('link', { name: 'Login via bot' })).toHaveAttribute(
+    'href',
+    'https://t.me/test_bot?start=webauth_pending-token-1',
+  );
+  await other.goto('/login');
+  await manual(other).click();
+  await expect(other.getByRole('link', { name: 'Login via bot' })).toBeVisible();
+  await context.clock.fastForward(2500);
+  await expect(other.getByText('Link expired. Please try again.')).toBeVisible();
+  expect(foreign).toHaveLength(1);
+  expect(foreign[0]).not.toHaveProperty('poll_secret');
+  expect(await other.evaluate(() => sessionStorage.getItem('access_token'))).toBeNull();
+  const expected = {
+    token: 'pending-token-1',
+    poll_secret: 'private-poll-1',
+    campaign_slug: 'spring',
+  };
+  expect(polls).toEqual([expected]);
+  expect(
+    await page.evaluate(() =>
+      [document.body.innerHTML, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some(
+        (value) => value.includes('private-poll-'),
+      ),
+    ),
+  ).toBe(false);
+  await page.bringToFront();
+  await returnToPage(page);
+  await expect(page).toHaveURL(/\/$/);
+  expect(polls).toEqual([expected, expected]);
+  expect(login.getDeepLinkRequestCount()).toBe(1);
+  expect(leaks).toEqual([]);
+  await other.close();
+});
+
+test('429 delays polling even on return, then 410 offers a fresh link with the same campaign', async ({
+  page,
+}) => {
+  const polls: unknown[] = [];
+  await page.clock.install();
+  const login = await mockTelegramLogin(page, async (route) => {
+    polls.push(route.request().postDataJSON());
+    if (polls.length === 1) {
+      await route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '8' },
+        json: { detail: 'Too many requests' },
+      });
+    } else if (polls.length === 2) {
+      await route.fulfill({ status: 410, json: { detail: 'Token expired or not found' } });
+    } else {
+      await route.fulfill({ status: 200, json: deepLinkAuthResponse });
+    }
+  });
+  await page.goto('/login?campaign=summer');
+  await manual(page).click();
+  await expect(page.getByRole('link', { name: 'Login via bot' })).toBeVisible();
+  const limited = page.waitForResponse((response) => response.status() === 429);
+  await page.clock.fastForward(2500);
+  await (await limited).finished();
+  await returnToPage(page);
+  await page.clock.fastForward(6000);
+  expect(polls).toHaveLength(1);
+  await page.clock.fastForward(2100);
+  await expect(page.getByText('Link expired. Please try again.')).toBeVisible();
+  await page.evaluate(() => localStorage.removeItem('campaign_slug'));
+  await page.getByRole('button', { name: 'Try Again' }).click();
+  await expect(page.getByRole('link', { name: 'Login via bot' })).toHaveAttribute(
+    'href',
+    'https://t.me/test_bot?start=webauth_pending-token-2',
+  );
+  await page.clock.fastForward(2500);
+  await expect(page).toHaveURL(/\/$/);
+  const first = {
+    token: 'pending-token-1',
+    poll_secret: 'private-poll-1',
+    campaign_slug: 'summer',
+  };
+  expect(polls).toEqual([
+    first,
+    first,
+    { token: 'pending-token-2', poll_secret: 'private-poll-2', campaign_slug: 'summer' },
+  ]);
+  expect(login.getDeepLinkRequestCount()).toBe(2);
+});
+
+test('403 gives administrators a localized explanation and restores the Telegram widget', async ({
+  page,
+}) => {
+  const login = await mockTelegramLogin(page, (route) =>
+    route.fulfill({
+      status: 403,
+      json: {
+        detail:
+          'Administrator accounts cannot sign in via a bot link. Please sign in via Telegram.',
+      },
+    }),
+  );
+  await page.goto('/login');
+  await manual(page).click();
+  await expect(
+    page.getByText('Administrators must sign in through Telegram. Bot links cannot be used.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Login with Telegram' }).click();
+  await expect(manual(page)).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(1);
+  expect(login.getDeepLinkRequestCount()).toBe(1);
+  expect(await page.evaluate(() => sessionStorage.getItem('access_token'))).toBeNull();
+});
+
+test('hides native Back on guest login without an overlay @telegram-flow', async ({ page }) => {
+  await mockTelegramLogin(page, (route) => route.fulfill({ status: 404 }));
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'TelegramWebviewProxy', {
+      configurable: true,
+      value: {
+        postEvent(name: string, data: string) {
+          if (name === 'web_app_setup_back_button')
+            document.documentElement.dataset.nativeBack = String(JSON.parse(data).is_visible);
+          if (name === 'web_app_ready') document.documentElement.dataset.ready = 'true';
+        },
+      },
+    });
+  });
+  const launch = new URLSearchParams({
+    tgWebAppPlatform: 'tdesktop',
+    tgWebAppVersion: '8.0',
+    tgWebAppThemeParams: JSON.stringify({ bg_color: '#111827', text_color: '#f9fafb' }),
+  });
+  await page.goto('/login#' + launch);
+  await expect(page.getByRole('button', { name: 'Login via bot' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('html')).not.toHaveAttribute('data-native-back', 'true', {
+    timeout: 2000,
+  });
+  expect(new URL(page.url()).pathname).toBe('/login');
 });

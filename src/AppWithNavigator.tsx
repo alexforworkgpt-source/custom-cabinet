@@ -17,12 +17,14 @@ import { WebSocketProvider } from './providers/WebSocketProvider';
 import { ToastProvider } from './components/Toast';
 import { TooltipProvider } from './components/primitives/Tooltip';
 import { isInTelegramWebApp, closeTelegramApp } from './hooks/useTelegramSDK';
+import { useSuccessNotification } from './store/successNotification';
 import { useBlockingStore } from './store/blocking';
 import { getUserCabinetRouteState } from './utils/userCabinetRouteState';
 import { resolveNativeBackAction } from './utils/backNavigation';
 import {
   TransientOverlayBackProvider,
   useTransientOverlayBackDispatcher,
+  useHasTransientOverlay,
 } from './providers/TransientOverlayBackProvider';
 
 const TWEMOJI_OPTIONS = { className: 'twemoji', folder: 'svg', ext: '.svg' } as const;
@@ -80,6 +82,7 @@ function TelegramBackButton() {
   const stateRef = useRef(location.state);
   stateRef.current = location.state;
   const hasHistoryOverlayRef = useRef(false);
+  const hasTransientOverlay = useHasTransientOverlay();
   const dispatchTransientOverlayBack = useTransientOverlayBackDispatcher();
   hasHistoryOverlayRef.current = Boolean(
     (location.state as { cabinetOverlayParent?: unknown } | null)?.cabinetOverlayParent,
@@ -125,8 +128,11 @@ function TelegramBackButton() {
       new URLSearchParams(location.search).has('subscriptionId');
     const isTopLevel =
       !hasOverlay &&
+      !hasTransientOverlay &&
       !isSubscriptionSpecificTariffFlow &&
-      (location.pathname === '' || BOTTOM_NAV_PATHS.includes(location.pathname));
+      (location.pathname === '' ||
+        location.pathname === '/login' ||
+        BOTTOM_NAV_PATHS.includes(location.pathname));
     try {
       if (isTopLevel) {
         hideBackButton();
@@ -134,7 +140,7 @@ function TelegramBackButton() {
         showBackButton();
       }
     } catch {}
-  }, [location, blockingType]);
+  }, [location, blockingType, hasTransientOverlay]);
 
   // Stable handler — ref prevents re-subscription on every render
   const handler = useCallback(() => {
@@ -143,6 +149,11 @@ function TelegramBackButton() {
     // flip-flop between Back and Close).
     if (blockingTypeRef.current) {
       closeTelegramApp();
+      return;
+    }
+    const notification = useSuccessNotification.getState();
+    if (notification.isOpen) {
+      notification.hide();
       return;
     }
     if (dispatchTransientOverlayBack()) return;

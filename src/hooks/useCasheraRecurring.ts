@@ -1,3 +1,5 @@
+import { useAuthStore } from '@/store/auth';
+import { shouldNotifyRecurring } from '@/utils/paymentNotices';
 import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +11,7 @@ import { openPaymentUrl } from '../utils/openPaymentUrl';
 
 export function useCasheraRecurring(subscriptionId: number | undefined, enabled: boolean) {
   const { t } = useTranslation();
+  const recurringOwner = useAuthStore((state) => state.user?.id);
   const client = useQueryClient();
   const { platform, openLink } = usePlatform();
   const { showToast } = useToast();
@@ -51,12 +54,13 @@ export function useCasheraRecurring(subscriptionId: number | undefined, enabled:
     mutationFn: () => subscriptionApi.cancelCasheraRecurring(subscriptionId),
     onSuccess: async () => {
       await refresh();
-      showToast({
-        type: 'success',
-        title: t('subscription.casheraRecurring.cancelled'),
-        message: '',
-        duration: 3000,
-      });
+      if (shouldNotifyRecurring(client, recurringOwner, 'cashera', subscriptionId, 'cancelled'))
+        showToast({
+          type: 'warning',
+          title: t('subscription.casheraRecurring.cancelled'),
+          message: '',
+          duration: 3000,
+        });
     },
     onError: (error) => onError(error, 'subscription.casheraRecurring.cancelError'),
     onSettled: () => {

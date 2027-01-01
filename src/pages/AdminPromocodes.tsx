@@ -1,3 +1,4 @@
+import { usePermissionStore } from '@/store/permissions';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -59,6 +60,9 @@ const formatDate = (date: string | null): string => {
 };
 
 export default function AdminPromocodes() {
+  const canEdit = usePermissionStore((state) => state.hasPermission('promocodes:edit'));
+  const canDelete = usePermissionStore((state) => state.hasPermission('promocodes:delete'));
+  const canCreate = usePermissionStore((state) => state.hasPermission('promocodes:create'));
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -109,13 +113,15 @@ export default function AdminPromocodes() {
             <p className="text-sm text-dark-400">{t('admin.promocodes.subtitle')}</p>
           </div>
         </div>
-        <button
-          onClick={() => navigate('/admin/promocodes/create')}
-          className="flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600"
-        >
-          <PlusIcon />
-          {t('admin.promocodes.addPromocode')}
-        </button>
+        {canCreate && (
+          <button
+            onClick={() => navigate('/admin/promocodes/create')}
+            className="flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600"
+          >
+            <PlusIcon />
+            {t('admin.promocodes.addPromocode')}
+          </button>
+        )}
       </div>
 
       {/* Stats Overview */}
@@ -245,20 +251,24 @@ export default function AdminPromocodes() {
                   >
                     <ChartIcon />
                   </button>
-                  <button
-                    onClick={() => navigate(`/admin/promocodes/${promo.id}/edit`)}
-                    className="flex-1 rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100 sm:flex-none"
-                    title={t('admin.promocodes.actions.edit')}
-                  >
-                    <EditIcon />
-                  </button>
-                  <button
-                    onClick={() => setDeleteConfirm(promo.id)}
-                    className="flex-1 rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-error-500/20 hover:text-error-400 sm:flex-none"
-                    title={t('admin.promocodes.actions.delete')}
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => navigate(`/admin/promocodes/${promo.id}/edit`)}
+                      className="flex-1 rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-dark-600 hover:text-dark-100 sm:flex-none"
+                      title={t('admin.promocodes.actions.edit')}
+                    >
+                      <EditIcon />
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button
+                      onClick={() => setDeleteConfirm(promo.id)}
+                      className="flex-1 rounded-lg bg-dark-700 p-2 text-dark-300 transition-colors hover:bg-error-500/20 hover:text-error-400 sm:flex-none"
+                      title={t('admin.promocodes.actions.delete')}
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -267,7 +277,7 @@ export default function AdminPromocodes() {
       )}
 
       {/* Delete Confirmation */}
-      {deleteConfirm && (
+      {canDelete && deleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-xl bg-dark-800 p-6">
             <h3 className="mb-2 text-lg font-semibold text-dark-100">

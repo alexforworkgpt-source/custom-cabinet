@@ -1,10 +1,18 @@
 import { useMemo, useRef, useState } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { TariffChoicePrompt } from '@/components/subscription/TariffChoicePrompt';
+import { tariffChoiceFromError, type PublicTariffChoiceAnswer } from '@/utils/tariffChoice';
+import { PurchaseAccountAccess } from '@/components/subscription/PurchaseAccountAccess';
+import { useAuthStore } from '@/store/auth';
+import { Button } from '@/components/primitives/Button';
+import { useGiftActivation } from '@/hooks/useGiftActivation';
+import { GiftAccountAction } from '@/components/subscription/GiftAccountAction';
+import { useNavigate, useParams } from 'react-router';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { landingApi, type GiftClaimResult } from '../api/landings';
-import { getApiErrorMessage } from '../utils/api-error';
+import { getApiErrorCode } from '../utils/api-error';
+import { getLocalizedApiErrorMessage } from '@/utils/api-error-display';
 import { copyToClipboard } from '@/utils/clipboard';
 import { Spinner } from '@/components/ui/Spinner';
 import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
@@ -30,12 +38,21 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default function GiftClaim() {
   const { token } = useParams<{ token: string }>();
+  const userId = useAuthStore((state) => state.user?.id);
+  return <GiftClaimPage key={JSON.stringify([token, userId])} token={token} />;
+}
+
+function GiftClaimPage({ token }: { token?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const authenticated = useAuthStore((state) => state.isAuthenticated);
+  const signed = useGiftActivation();
   const startedAt = useRef(Date.now());
 
   const [email, setEmail] = useState('');
   const [showEmail, setShowEmail] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const sending = useRef(false);
   const [claimError, setClaimError] = useState<string | null>(null);
   const [result, setResult] = useState<GiftClaimResult | null>(null);
   const [copied, setCopied] = useState(false);
@@ -50,7 +67,8 @@ export default function GiftClaim() {
       if (!token) throw new Error('Gift claim token is required');
       return landingApi.getGiftClaim(token);
     },
-    enabled: !!token,
+    enabled: !!token && !result,
+    gcTime: 0,
     retry: 1,
     // Poll only while the payment is still settling (not yet claimable / terminal).
     refetchInterval: (query) => {
@@ -63,25 +81,35 @@ export default function GiftClaim() {
   });
 
   const claimMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: (answer?: PublicTariffChoiceAnswer) => {
       if (!token) throw new Error('Gift claim token is required');
-      return landingApi.claimGift(token, email.trim());
+      return landingApi.claimGift(token, email.trim(), answer);
     },
-    onSuccess: (res) => {
-      // One-click cabinet login for a fresh email account; otherwise show the link.
-      if (res.auto_login_token) {
-        navigate(`/auto-login?token=${encodeURIComponent(res.auto_login_token)}`);
-        return;
-      }
-      setResult(res);
+    gcTime: 0,
+    onSuccess: setResult,
+    onSettled: () => {
+      sending.current = false;
     },
     onError: (err) => {
+      const offer = tariffChoiceFromError(err) !== null;
+      setChoosing(offer);
+      if (offer) return;
       setClaimError(
-        getApiErrorMessage(err, t('landing.giftClaim.error', 'Could not activate the gift.')),
+        getLocalizedApiErrorMessage(
+          err,
+          t('landing.giftClaim.error', 'Could not activate the gift.'),
+          t,
+        ),
       );
     },
   });
 
+  const claim = (answer?: PublicTariffChoiceAnswer) => {
+    if (sending.current || result || !isValidEmail(email)) return;
+    sending.current = true;
+    setClaimError(null);
+    claimMutation.mutate(answer);
+  };
   const willReplace = gift?.status === 'pending_activation';
 
   const handleCopyLink = async () => {
@@ -136,6 +164,17 @@ export default function GiftClaim() {
     );
   }
 
+  const refusal = getApiErrorCode(claimMutation.error);
+  if (gift.refunded || refusal === 'purchase_refunded' || (token && signed.refundedCode === token))
+    return (
+      <Shell>
+        <div className="space-y-4 text-center">
+          <h1 className="text-xl font-bold text-dark-50">{t('landing.purchaseRefunded')}</h1>
+          <p className="text-sm text-dark-400">{t('apiErrors.purchaseRefunded')}</p>
+        </div>
+      </Shell>
+    );
+
   // Already activated
   if (gift.status === 'delivered' && !result) {
     return (
@@ -172,6 +211,45 @@ export default function GiftClaim() {
     );
   }
 
+  if (signed.result)
+    return (
+      <Shell>
+        <div className="space-y-4 text-center">
+          <h1 className="text-xl font-bold text-dark-50">{t('gift.activateSuccess')}</h1>
+          <Button className="touch-target h-auto py-3" fullWidth onClick={() => navigate('/')}>
+            {t('landing.goToCabinet')}
+          </Button>
+        </div>
+      </Shell>
+    );
+
+  const accountAction = (
+    <GiftAccountAction
+      name={gift.tariff_name}
+      token={token}
+      signed={signed}
+      busy={claimMutation.isPending}
+      authenticated={authenticated}
+      choosing={choosing}
+    />
+  );
+  if (
+    result?.account_login_required ||
+    gift.account_login_required ||
+    refusal === 'account_login_required'
+  )
+    return (
+      <Shell>
+        <div className="space-y-4 text-center">
+          <h1 className="text-xl font-bold text-dark-50">
+            {t('landing.accountLoginRequiredTitle')}
+          </h1>
+          <p className="text-sm text-dark-400">{t('gift.accountLoginRequired')}</p>
+          {accountAction}
+        </div>
+      </Shell>
+    );
+
   // Successful web claim → show connection link
   if (result) {
     return (
@@ -185,30 +263,34 @@ export default function GiftClaim() {
           <h1 className="text-xl font-bold text-dark-50">
             {t('landing.giftClaim.successTitle', 'Gift activated!')}
           </h1>
-          {result.subscription_url && (
-            <>
-              <p className="text-sm text-dark-300">
-                {t('landing.giftClaim.connectDesc', 'Use this link to connect:')}
-              </p>
-              <p className="w-full select-all truncate rounded-lg bg-dark-900/60 px-3 py-2 text-sm text-accent-400">
-                {result.subscription_url}
-              </p>
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className={cn(
-                  'flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-all active:scale-[0.98]',
-                  copied
-                    ? 'bg-success-500/20 text-success-400'
-                    : 'bg-accent-500 text-on-accent hover:bg-accent-400',
-                )}
-              >
-                {copied ? <CheckIcon className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />}
-                {copied
-                  ? t('common.copied', 'Copied!')
-                  : t('landing.giftClaim.copyLink', 'Copy link')}
-              </button>
-            </>
+          {result.auto_login_token ? (
+            <PurchaseAccountAccess autoGuest token={result.auto_login_token} />
+          ) : (
+            result.subscription_url && (
+              <>
+                <p className="text-sm text-dark-300">
+                  {t('landing.giftClaim.connectDesc', 'Use this link to connect:')}
+                </p>
+                <p className="w-full select-all truncate rounded-lg bg-dark-900/60 px-3 py-2 text-sm text-accent-400">
+                  {result.subscription_url}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className={cn(
+                    'flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-all active:scale-[0.98]',
+                    copied
+                      ? 'bg-success-500/20 text-success-400'
+                      : 'bg-accent-500 text-on-accent hover:bg-accent-400',
+                  )}
+                >
+                  {copied ? <CheckIcon className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />}
+                  {copied
+                    ? t('common.copied', 'Copied!')
+                    : t('landing.giftClaim.copyLink', 'Copy link')}
+                </button>
+              </>
+            )
           )}
         </motion.div>
       </Shell>
@@ -281,8 +363,9 @@ export default function GiftClaim() {
           </a>
         )}
 
+        {((authenticated && !choosing) || (!authenticated && choosing)) && accountAction}
         {/* Web/email arm */}
-        {!showEmail ? (
+        {signed.choice || signed.busy ? null : !showEmail ? (
           <button
             type="button"
             onClick={() => setShowEmail(true)}
@@ -299,6 +382,7 @@ export default function GiftClaim() {
               id="claim-email"
               type="email"
               value={email}
+              disabled={choosing || claimMutation.isPending}
               onChange={(e) => {
                 setEmail(e.target.value);
                 setClaimError(null);
@@ -307,23 +391,31 @@ export default function GiftClaim() {
               className="w-full rounded-xl border border-dark-700/50 bg-dark-800/50 px-4 py-3 text-sm text-dark-50 placeholder-dark-500 outline-none focus:border-accent-500/50 focus:ring-1 focus:ring-accent-500/25"
             />
             {claimError && <p className="text-sm text-error-400">{claimError}</p>}
-            <button
-              type="button"
-              disabled={!isValidEmail(email) || claimMutation.isPending}
-              onClick={() => claimMutation.mutate()}
-              className={cn(
-                'flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-sm font-bold transition-all',
-                isValidEmail(email) && !claimMutation.isPending
-                  ? 'bg-accent-500 text-on-accent hover:bg-accent-400 active:scale-[0.98]'
-                  : 'cursor-not-allowed bg-dark-800 text-dark-500',
-              )}
-            >
-              {claimMutation.isPending ? (
-                <Spinner className="h-5 w-5 border-2" />
-              ) : (
-                t('landing.giftClaim.claimNow', 'Get my gift')
-              )}
-            </button>
+            {choosing ? (
+              <TariffChoicePrompt
+                busy={claimMutation.isPending}
+                onAnswer={claim}
+                onCancel={() => setChoosing(false)}
+              />
+            ) : (
+              <button
+                type="button"
+                disabled={!isValidEmail(email) || claimMutation.isPending}
+                onClick={() => claim()}
+                className={cn(
+                  'flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-sm font-bold transition-all',
+                  isValidEmail(email) && !claimMutation.isPending
+                    ? 'bg-accent-500 text-on-accent hover:bg-accent-400 active:scale-[0.98]'
+                    : 'cursor-not-allowed bg-dark-800 text-dark-500',
+                )}
+              >
+                {claimMutation.isPending ? (
+                  <Spinner className="h-5 w-5 border-2" />
+                ) : (
+                  t('landing.giftClaim.claimNow', 'Get my gift')
+                )}
+              </button>
+            )}
           </div>
         )}
       </motion.div>

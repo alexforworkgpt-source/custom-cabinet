@@ -1,5 +1,7 @@
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { uiLocale } from '@/utils/uiLocale';
+import { useCountdown } from '../hooks/useCountdown';
+import { getRetryAfterSeconds } from '../utils/emailAuthError';
 import { useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +11,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuthStore } from '../store/auth';
 import { balanceApi } from '../api/balance';
 import { useCurrency } from '../hooks/useCurrency';
+import { hasBot54Contract } from '@/config/upstreamBotContract';
 import { API } from '../config/constants';
 import type { PaginatedResponse, Transaction } from '../types';
 
@@ -16,12 +19,13 @@ import { Card } from '@/components/data-display/Card';
 import { Button } from '@/components/primitives/Button';
 import { ChevronDownIcon, ChevronRightIcon, CreditCardIcon, WalletIcon } from '@/components/icons';
 import { fadeIn, staggerContainer, staggerItem } from '@/components/motion/transitions';
-import { isPaidStatus, isFailedStatus } from '../utils/paymentStatus';
+import { paymentReturnPath } from '../utils/paymentStatus';
 import { transactionTypeBadge, transactionTypeLabelKey } from '../utils/transactionType';
 import { invalidatePromoState } from '../utils/invalidatePromoState';
 
 export default function Balance() {
   const { t } = useTranslation();
+  const owner = useAuthStore((state) => state.user?.id);
   const refreshUser = useAuthStore((state) => state.refreshUser);
   const queryClient = useQueryClient();
   const { formatAmount, currencySymbol } = useCurrency();
@@ -51,21 +55,14 @@ export default function Balance() {
   useEffect(() => {
     if (paymentHandledRef.current) return;
 
-    const paymentStatus = searchParams.get('payment') || searchParams.get('status');
-
-    const normalised = paymentStatus?.toLowerCase() ?? '';
-    const isSuccess = isPaidStatus(normalised) || searchParams.get('success') === 'true';
-    const isFailed = isFailedStatus(normalised);
-
-    if (isSuccess) {
+    const path = paymentReturnPath(searchParams);
+    if (path) {
       paymentHandledRef.current = true;
-      navigate('/balance/top-up/result?status=success', { replace: true });
-    } else if (isFailed) {
-      paymentHandledRef.current = true;
-      navigate('/balance/top-up/result?status=failed', { replace: true });
+      navigate(path, { replace: true });
     }
   }, [searchParams, navigate]);
 
+  const [promoCooldown, startCooldown] = useCountdown();
   const [promocode, setPromocode] = useState('');
   const [promocodeLoading, setPromocodeLoading] = useState(false);
   const [promocodeError, setPromocodeError] = useState<string | null>(null);
@@ -95,14 +92,14 @@ export default function Balance() {
 
   // The recurrent_enabled flag is cached for 5 min to prevent refetching on every Balance visit.
   const { data: savedCardsData } = useQuery({
-    queryKey: ['saved-cards'],
+    queryKey: ['saved-cards', owner],
     queryFn: balanceApi.getSavedCards,
     staleTime: 5 * 60 * 1000,
   });
 
   const handlePromocodeActivate = async (subscriptionId?: number) => {
     const code = subscriptionId ? promoSelectCode || '' : promocode.trim();
-    if (!code) return;
+    if (!code || promocodeLoading || promoCooldown > 0) return;
 
     setPromocodeLoading(true);
     setPromocodeError(null);
@@ -138,10 +135,12 @@ export default function Balance() {
       // substring-matched English prose and silently degraded every unmapped
       // code — active_discount_exists, daily_limit, … — to "server error".)
       const axiosError = error as {
-        response?: { data?: { detail?: { code?: string } | string } };
+        response?: { status?: number; data?: { detail?: { code?: string } | string } };
       };
       const detail = axiosError.response?.data?.detail;
       const code = typeof detail === 'object' && detail ? detail.code : undefined;
+      if (code === 'too_many_attempts' && axiosError.response?.status === 429)
+        startCooldown(getRetryAfterSeconds(error) ?? 60);
       const knownErrorKeys = [
         'not_found',
         'expired',
@@ -157,6 +156,7 @@ export default function Balance() {
         'trial_subscription_exists',
         'trial_provisioning_failed',
         'user_not_found',
+        'too_many_attempts',
         'server_error',
       ];
       const errorKey = code && knownErrorKeys.includes(code) ? code : 'server_error';
@@ -251,7 +251,7 @@ export default function Balance() {
               type="submit"
               size="sm"
               className="h-auto self-stretch"
-              disabled={!promocode.trim()}
+              disabled={!promocode.trim() || promoCooldown > 0}
               loading={promocodeLoading}
             >
               {t('balance.promocode.activate')}
@@ -465,7 +465,8 @@ export default function Balance() {
       </motion.div>
 
       {/* Saved Cards Navigation self-animates when its query resolves. */}
-      {savedCardsData?.recurrent_enabled && (
+      {(savedCardsData?.recurrent_enabled ||
+        (hasBot54Contract() && savedCardsData?.topup_enabled === true)) && (
         <motion.div variants={fadeIn} initial="initial" animate="animate">
           <Card size="sm" interactive onClick={() => navigate('/balance/saved-cards')}>
             <div className="flex min-h-11 items-center justify-between">

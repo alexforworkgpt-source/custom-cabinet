@@ -14,6 +14,7 @@ import {
   PaletteIcon,
   ShieldIcon,
   SunIcon,
+  TicketIcon,
   TrophyIcon,
   WheelIcon,
 } from '@/components/icons';
@@ -26,6 +27,7 @@ interface ProfileHubSectionsProps {
   giftEnabled?: boolean;
   wheelEnabled?: boolean;
   hasContests?: boolean;
+  hasRaffles?: boolean;
   hasPolls?: boolean;
 }
 
@@ -40,10 +42,11 @@ export default function ProfileHubSections({
   giftEnabled,
   wheelEnabled,
   hasContests,
+  hasRaffles,
   hasPolls,
 }: ProfileHubSectionsProps) {
   const { t } = useTranslation();
-  const showMoreFeatures = giftEnabled || wheelEnabled || hasContests || hasPolls;
+  const showMoreFeatures = giftEnabled || wheelEnabled || hasContests || hasRaffles || hasPolls;
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -100,6 +103,11 @@ export default function ProfileHubSections({
             {wheelEnabled && (
               <HubLink to="/wheel" icon={WheelIcon}>
                 {t('nav.wheel')}
+              </HubLink>
+            )}
+            {hasRaffles && (
+              <HubLink to="/raffles" icon={TicketIcon}>
+                {t('raffle.title')}
               </HubLink>
             )}
             {hasContests && (

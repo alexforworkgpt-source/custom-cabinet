@@ -18,12 +18,18 @@ import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 // ──────────────────────────────────────────────────────────────────
 
 export interface ReferralsTabProps {
+  allowUserNavigation?: boolean;
   user: UserDetailResponse;
   userId: number;
   onUserRefresh: () => Promise<void> | void;
 }
 
-export function ReferralsTab({ user, userId, onUserRefresh }: ReferralsTabProps) {
+export function ReferralsTab({
+  user,
+  userId,
+  onUserRefresh,
+  allowUserNavigation = true,
+}: ReferralsTabProps) {
   const { t } = useTranslation();
   const { formatWithCurrency } = useCurrency();
   const navigate = useNavigate();
@@ -226,10 +232,13 @@ export function ReferralsTab({ user, userId, onUserRefresh }: ReferralsTabProps)
         {user.referral.referred_by_id ? (
           <div className="flex items-center justify-between gap-3">
             <button
-              onClick={() =>
-                navigate(`/admin/users/${user.referral.referred_by_id}`, backTo(location))
+              disabled={!allowUserNavigation}
+              onClick={
+                allowUserNavigation
+                  ? () => navigate(`/admin/users/${user.referral.referred_by_id}`, backTo(location))
+                  : undefined
               }
-              className="flex items-center gap-3 rounded-xl bg-dark-700/30 px-4 py-3 transition-colors hover:bg-dark-700/50"
+              className="flex items-center gap-3 rounded-xl bg-dark-700/30 px-4 py-3 transition-colors enabled:hover:bg-dark-700/50"
             >
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-500/20 text-sm font-bold text-accent-400">
                 {(user.referral.referred_by_username || '?')[0].toUpperCase()}
@@ -459,7 +468,12 @@ export function ReferralsTab({ user, userId, onUserRefresh }: ReferralsTabProps)
                 className="flex items-center justify-between rounded-xl bg-dark-700/20 px-4 py-3"
               >
                 <button
-                  onClick={() => navigate(`/admin/users/${ref.id}`, backTo(location))}
+                  disabled={!allowUserNavigation}
+                  onClick={
+                    allowUserNavigation
+                      ? () => navigate(`/admin/users/${ref.id}`, backTo(location))
+                      : undefined
+                  }
                   className="flex min-w-0 items-center gap-3 text-left"
                 >
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-dark-600/50 text-sm font-bold text-dark-300">

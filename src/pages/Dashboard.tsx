@@ -1,11 +1,15 @@
+import {
+  labeledSubscription,
+  subscriptionCopyId,
+  subscriptionLabel,
+} from '@/utils/subscriptionLabel';
 import { safeLocal } from '../utils/safeStorage';
 import { getApiErrorMessage } from '../utils/api-error';
-import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../store/auth';
-import { useBlockingStore } from '../store/blocking';
 import { subscriptionApi } from '../api/subscription';
 import { referralApi } from '../api/referral';
 import { balanceApi } from '../api/balance';
@@ -20,13 +24,17 @@ import SubscriptionCardExpired from '../components/dashboard/SubscriptionCardExp
 import DashboardWelcome from '../components/dashboard/DashboardWelcome';
 import StatsGrid from '../components/dashboard/StatsGrid';
 import { giftApi } from '../api/gift';
+import PendingLandingPurchases from '../components/dashboard/PendingLandingPurchases';
 import PendingGiftCard from '../components/dashboard/PendingGiftCard';
 import { API } from '../config/constants';
-import { ResponsiveOverlay } from '@/components/primitives/ResponsiveOverlay';
+import {
+  OverlayCoveredContext,
+  ResponsiveOverlay,
+} from '@/components/primitives/ResponsiveOverlay';
 import { getCabinetClosePath, getUserCabinetRouteState } from '@/utils/userCabinetRouteState';
 import { useFeatureFlags } from '@/hooks/useFeatureFlags';
 import { useTheme } from '@/hooks/useTheme';
-import { isFailedStatus, isPaidStatus } from '@/utils/paymentStatus';
+import { paymentReturnPath } from '@/utils/paymentStatus';
 import { TrafficTopupSheet } from '@/components/subscription/sheets/TrafficTopupSheet';
 import { copyToClipboard } from '@/utils/clipboard';
 import { resolveConnectionUrlForUi } from '@/utils/connectionLink';
@@ -72,9 +80,11 @@ export default function Dashboard() {
   const queryClient = useQueryClient();
   const { isCompleted: isOnboardingCompleted, complete: completeOnboarding } = useOnboarding();
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const blockingType = useBlockingStore((state) => state.blockingType);
+  const globalOverlayOpen = useContext(OverlayCoveredContext);
+  const dashboardCovered = Boolean(routeState.overlay || globalOverlayOpen);
   const [trialError, setTrialError] = useState<string | null>(null);
-  const { referralEnabled, giftEnabled, referralReady, giftReady } = useFeatureFlags();
+  const { referralEnabled, giftEnabled, referralReady, giftReady, raffleSummary } =
+    useFeatureFlags();
   const { isDark } = useTheme();
   const [showTrafficTopup, setShowTrafficTopup] = useState(false);
   const [selectedTrafficPackage, setSelectedTrafficPackage] = useState<number | null>(null);
@@ -85,12 +95,8 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (location.pathname !== '/balance') return;
-    const status = searchParams.get('payment') || searchParams.get('status') || '';
-    if (isPaidStatus(status.toLowerCase()) || searchParams.get('success') === 'true') {
-      navigate('/balance/top-up/result?status=success', { replace: true });
-    } else if (isFailedStatus(status.toLowerCase())) {
-      navigate('/balance/top-up/result?status=failed', { replace: true });
-    }
+    const path = paymentReturnPath(searchParams);
+    if (path) navigate(path, { replace: true });
   }, [location.pathname, navigate, searchParams]);
 
   // Refresh user data on mount
@@ -399,11 +405,11 @@ export default function Dashboard() {
 
   // Show onboarding for new users after data loads
   useEffect(() => {
-    if (!isOnboardingCompleted && showStats && !subLoading && !refLoading && !blockingType) {
+    if (!isOnboardingCompleted && showStats && !subLoading && !refLoading && !dashboardCovered) {
       const timer = setTimeout(() => setShowOnboarding(true), 500);
       return () => clearTimeout(timer);
     }
-  }, [isOnboardingCompleted, showStats, subLoading, refLoading, blockingType]);
+  }, [isOnboardingCompleted, showStats, subLoading, refLoading, dashboardCovered]);
 
   const onboardingSteps = useMemo(() => {
     type Placement = 'top' | 'bottom' | 'left' | 'right';
@@ -460,9 +466,10 @@ export default function Dashboard() {
     if (routeState.overlay === 'devices' && overlaySubscriptionId) {
       return (
         <DeviceLimitPanel
-          subscriptionName={
-            overlaySubscription?.tariff_name || t('subscription.defaultName', 'Подписка')
-          }
+          subscriptionName={subscriptionLabel(
+            overlaySubscription?.tariff_name || t('subscription.defaultName', 'Подписка'),
+            subscriptionCopyId(overlaySubscriptionId, subscriptions),
+          )}
           deviceLimit={overlaySubscription?.device_limit ?? 0}
           connectedDevices={devicesData?.total}
           isTrial={overlaySubscription?.is_trial ?? false}
@@ -546,7 +553,7 @@ export default function Dashboard() {
           >
             {subscriptions.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.tariff_name || `#${item.id}`}
+                {labeledSubscription(item, subscriptions).tariff_name || `#${item.id}`}
               </option>
             ))}
           </select>
@@ -612,7 +619,7 @@ export default function Dashboard() {
         </motion.div>
       ) : subscription ? (
         <SubscriptionCardActive
-          subscription={subscription}
+          subscription={labeledSubscription(subscription, subscriptions)}
           trafficData={trafficData}
           connectedDevices={devicesData?.total}
           devicesError={devicesError && !devicesData}
@@ -682,6 +689,8 @@ export default function Dashboard() {
         />
       )}
 
+      {user && <PendingLandingPurchases key={user.id} userId={user.id} />}
+
       {subscription && devicesError && (
         <div className="rounded-2xl border border-error-500/30 bg-error-500/10 p-5" role="alert">
           <p className="text-sm text-error-400">{t('dashboard.devicesLoadError')}</p>
@@ -726,7 +735,11 @@ export default function Dashboard() {
             />
           </PageEntranceItem>
 
-          <DashboardPromoCarousel slides={promoSlides} loading={!promoDataReady} />
+          <DashboardPromoCarousel
+            slides={promoSlides}
+            banner={raffleSummary?.banner}
+            loading={!promoDataReady}
+          />
 
           {wheelConfig?.is_enabled && <DashboardWheelBanner />}
 
@@ -754,6 +767,7 @@ export default function Dashboard() {
       {/* Onboarding Tutorial */}
       {showOnboarding && (
         <Onboarding
+          paused={dashboardCovered}
           steps={onboardingSteps}
           onComplete={handleOnboardingComplete}
           onSkip={handleOnboardingComplete}

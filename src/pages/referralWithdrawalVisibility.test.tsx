@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,8 +25,10 @@ vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => {} },
 }));
 
+const cancel = vi.fn().mockResolvedValue(undefined);
 const disabledReason = 'Функция вывода реферального баланса отключена';
 const state = {
+  funds: {} as Record<string, number>,
   withdrawalEnabled: true,
   history: [] as Record<string, unknown>[],
   partnerStatus: 'none',
@@ -46,6 +48,7 @@ function balance() {
     can_request: state.withdrawalEnabled,
     cannot_request_reason: state.withdrawalEnabled ? null : disabledReason,
     requisites_text: '',
+    ...state.funds,
   };
 }
 
@@ -106,7 +109,7 @@ vi.mock('@/api/withdrawals', () => ({
   withdrawalApi: {
     getBalance: () => Promise.resolve(balance()),
     getHistory: () => Promise.resolve({ items: state.history, total: state.history.length }),
-    cancel: () => Promise.resolve(),
+    cancel: (id: number) => cancel(id),
   },
 }));
 
@@ -129,12 +132,15 @@ afterEach(() => {
   cleanup();
   state.withdrawalEnabled = true;
   state.history = [];
+  cancel.mockClear();
+  state.funds = {};
   state.partnerStatus = 'none';
 });
 
 async function renderReferral() {
   const Referral = (await import('./Referral')).default;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['exchange-rates'], { USD: 100, CNY: 14, IRR: 0.0024 });
   render(
     <QueryClientProvider client={client}>
       <PlatformProvider>
@@ -144,6 +150,7 @@ async function renderReferral() {
       </PlatformProvider>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe('видимость вывода реферального баланса', () => {
@@ -216,4 +223,108 @@ describe('видимость вывода реферального баланс�
     expect(screen.getByText(resolveRu('referral.withdrawal.requestButton') as string)).toBeTruthy();
     expect(screen.getByText(resolveRu('referral.withdrawal.history') as string)).toBeTruthy();
   });
+});
+
+it('shows available funds without subtracting held funds twice and explains the actual waiting period', async () => {
+  state.funds = {
+    available_total: 63325,
+    pending: 21000,
+    pending_held: 17000,
+    maturing_kopeks: 11000,
+    earning_hold_days: 7,
+  };
+  await renderReferral();
+  expect(await screen.findByText(/633\.25/)).toBeTruthy();
+  expect(screen.getByText(/Удержано.*170\.00/)).toBeTruthy();
+  expect(screen.getByText(/110\.00.*7 дн/)).toBeTruthy();
+});
+
+it('distinguishes held, legacy, missing and released flags in history', async () => {
+  const base = { amount_rubles: 240, created_at: '2026-01-01', status: 'pending' };
+  state.history = [
+    {},
+    { is_amount_held: false },
+    { is_amount_held: true },
+    { status: 'cancelled', is_hold_released: true },
+    { status: 'rejected', is_hold_released: true },
+    { status: 'rejected' },
+  ].map((row, id) => ({ ...base, ...row, id }));
+  await renderReferral();
+  expect(await screen.findAllByText('сумма удержана')).toHaveLength(1);
+  expect(screen.getAllByText('Списание при одобрении')).toHaveLength(1);
+  expect(screen.getAllByText('сумма возвращена на баланс')).toHaveLength(2);
+});
+
+const pending = {
+  id: 71,
+  amount_rubles: 240,
+  created_at: '2026-01-01',
+  status: 'pending',
+  is_amount_held: true,
+};
+it('keeps the cancellation error next to the pending request', async () => {
+  state.history = [pending];
+  cancel.mockRejectedValueOnce(new Error('offline'));
+  await renderReferral();
+  fireEvent.click(await screen.findByText(ruLocale.common.cancel));
+  expect((await screen.findByRole('alert')).textContent).toContain('Не удалось отменить заявку');
+  expect(screen.getByText('сумма удержана')).toBeTruthy();
+  expect(cancel.mock.calls[0][0]).toBe(71);
+});
+
+it('refreshes referral figures, history, wallet and profile after a cancellation', async () => {
+  state.history = [pending];
+  const { useAuthStore } = await import('../store/auth');
+  const refresh = vi.spyOn(useAuthStore.getState(), 'refreshUser').mockResolvedValue();
+  try {
+    const client = await renderReferral();
+    await screen.findByText('сумма удержана');
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    client.setQueryData(['balance'], { balance_kopeks: 17000 });
+    cancel.mockImplementationOnce(async () => {
+      state.history = [];
+      state.funds = { available_total: 41000 };
+    });
+    fireEvent.click(screen.getByText(ruLocale.common.cancel));
+    await waitFor(() => expect(client.getQueryState(['balance'])?.isInvalidated).toBe(true));
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/410\.00/)).toBeTruthy();
+    expect(screen.queryByText('сумма удержана')).toBeNull();
+    expect(client.getQueryState(['referral-info'])?.dataUpdateCount).toBeGreaterThan(1);
+  } finally {
+    refresh.mockRestore();
+  }
+});
+
+it.each([
+  [0, 500, 0],
+  [7, 0, 0],
+  [0, 0, -1],
+])(
+  'hides non-applicable withdrawal amounts (%d days, %d maturing, %d held)',
+  async (earning_hold_days, maturing_kopeks, pending_held) => {
+    state.funds = { earning_hold_days, maturing_kopeks, pending_held, available_total: 63325 };
+    await renderReferral();
+    await screen.findByText(/633\.25/);
+    expect(screen.queryByText(/Созревает|Удержано под заявку/)).toBeNull();
+  },
+);
+
+it('blocks repeat cancellation when refreshed history is still pending', async () => {
+  state.history = [pending];
+  const { useAuthStore } = await import('../store/auth');
+  const refresh = vi.spyOn(useAuthStore.getState(), 'refreshUser').mockResolvedValue();
+  try {
+    const client = await renderReferral();
+    fireEvent.click(await screen.findByText(ruLocale.common.cancel));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    const button = screen.queryByText(ruLocale.common.cancel);
+    if (button) fireEvent.click(button);
+    await Promise.resolve();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(ruLocale.common.cancel)).toBeNull();
+  } finally {
+    refresh.mockRestore();
+  }
 });

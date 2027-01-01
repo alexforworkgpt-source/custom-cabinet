@@ -8,20 +8,28 @@ import { authApi } from '../api/auth';
 import { useAuthStore } from '../store/auth';
 import { useNavigate } from 'react-router';
 import { getPendingCampaignSlug } from '../utils/campaign';
+import { getRetryAfterSeconds } from '../utils/emailAuthError';
 import { copyToClipboard } from '../utils/clipboard';
-import { getApiErrorMessage, isEndpointMissingError } from '../utils/api-error';
+import { getApiErrorMessage, isEndpointMissingError, isRateLimitedError } from '../utils/api-error';
 import { Button } from './primitives/Button';
+import { AUTH_ERROR_LITERAL_KEYS } from '../utils/api-error-auth-literals';
+import { useCountdown } from '../hooks/useCountdown';
 import { useLegalConsentGate } from '../hooks/useLegalConsentGate';
 import LegalConsentGate from './LegalConsentGate';
 
 interface TelegramLoginButtonProps {
   referralCode?: string;
+  getReturnUrl?: () => string;
 }
 
 const SCRIPT_LOAD_TIMEOUT_MS = 2000;
 const DEEPLINK_POLL_INTERVAL_MS = 2500;
+const RATE_LIMIT_SECONDS = 60;
 
-export default function TelegramLoginButton({ referralCode }: TelegramLoginButtonProps) {
+export default function TelegramLoginButton({
+  referralCode,
+  getReturnUrl,
+}: TelegramLoginButtonProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -40,19 +48,22 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
   const [deepLinkBotUsername, setDeepLinkBotUsername] = useState<string>('');
   const [deepLinkPolling, setDeepLinkPolling] = useState(false);
   const [deepLinkError, setDeepLinkError] = useState('');
+  const [deepLinkForbidden, setDeepLinkForbidden] = useState(false);
+  const [requestCooldown, startRequestCooldown] = useCountdown();
   const [copied, setCopied] = useState(false);
   const pollTimeoutRef = useRef<ReturnType<typeof setTimeout>>(null);
   const expireTimeoutRef = useRef<ReturnType<typeof setTimeout>>(null);
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout>>(null);
   const pollInFlightRef = useRef(false);
+  const pollAfterRef = useRef(0);
   const pollAbortRef = useRef<AbortController | null>(null);
   const pollSessionRef = useRef(0);
 
   const loginWithDeepLink = useAuthStore((s) => s.loginWithDeepLink);
 
-  // Capture campaign slug once on mount (before any retry clears it)
+  // Capture the campaign once on the first attempt.
   const capturedCampaignRef = useRef<string | null>(null);
-  const codesConsumedRef = useRef(false);
+  const campaignCapturedRef = useRef(false);
 
   const { data: widgetConfig } = useQuery<TelegramWidgetConfig>({
     queryKey: ['telegram-widget-config'],
@@ -98,12 +109,12 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
       setOidcLoading(true);
       setOidcError('');
       await loginWithTelegramOIDC(idToken);
-      if (mountedRef.current) navigate('/');
+      if (mountedRef.current) navigate(getReturnUrl?.() ?? '/');
     } catch (err: unknown) {
       if (!mountedRef.current) return;
       const needsConsent = consent.capture(err, async (accepted) => {
         await loginWithTelegramOIDC(idToken, accepted);
-        if (mountedRef.current) navigate('/');
+        if (mountedRef.current) navigate(getReturnUrl?.() ?? '/');
       });
       if (needsConsent) return;
       setOidcError(getApiErrorMessage(err, t('common.error')));
@@ -213,11 +224,11 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
       try {
         setWidgetError('');
         await loginWithTelegramWidget(widgetData);
-        navigate('/');
+        navigate(getReturnUrl?.() ?? '/');
       } catch (err: unknown) {
         const needsConsent = consent.capture(err, async (accepted) => {
           await loginWithTelegramWidget(widgetData, accepted);
-          navigate('/');
+          navigate(getReturnUrl?.() ?? '/');
         });
         if (needsConsent) return;
         setWidgetError(getApiErrorMessage(err, ''));
@@ -267,6 +278,7 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
     widgetConfig,
     loginWithTelegramWidget,
     navigate,
+    getReturnUrl,
     handleScriptFailed,
   ]);
 
@@ -293,7 +305,7 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
           expireTimeoutRef.current = null;
         }
         setDeepLinkPolling(false);
-        navigate('/');
+        navigate(getReturnUrl?.() ?? '/');
       } catch (err: unknown) {
         if (
           controller.signal.aborted ||
@@ -302,24 +314,18 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
         )
           return;
 
-        if (isAxiosError(err)) {
-          if (err.response?.status === 202) {
-            pollTimeoutRef.current = setTimeout(
-              () => void pollDeepLinkSession(token, capturedCampaign, sessionId),
-              DEEPLINK_POLL_INTERVAL_MS,
-            );
-            return;
-          }
-          if (err.response?.status === 410) {
-            if (expireTimeoutRef.current) {
-              clearTimeout(expireTimeoutRef.current);
-              expireTimeoutRef.current = null;
-            }
-            setDeepLinkPolling(false);
-            setDeepLinkToken(null);
-            setDeepLinkError(t('auth.deepLinkExpired'));
-            return;
-          }
+        const status = isAxiosError(err) ? err.response?.status : undefined;
+        if (status === 202 || status === 429) {
+          const limited = status === 429;
+          const delay = limited
+            ? (getRetryAfterSeconds(err) ?? RATE_LIMIT_SECONDS) * 1000
+            : DEEPLINK_POLL_INTERVAL_MS;
+          if (limited) pollAfterRef.current = Date.now() + delay;
+          pollTimeoutRef.current = setTimeout(
+            () => void pollDeepLinkSession(token, capturedCampaign, sessionId),
+            delay,
+          );
+          return;
         }
 
         if (expireTimeoutRef.current) {
@@ -328,17 +334,28 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
         }
         setDeepLinkPolling(false);
         setDeepLinkToken(null);
-        setDeepLinkError(t('common.error'));
+        if (status === 403) {
+          setDeepLinkForbidden(true);
+          const detail = getApiErrorMessage(err, '');
+          const reason = AUTH_ERROR_LITERAL_KEYS.find(([literal]) => literal === detail);
+          setDeepLinkError(t(reason ? `apiErrors.${reason[1]}` : 'auth.deepLinkForbidden'));
+          return;
+        }
+        setDeepLinkError(t(status === 410 ? 'auth.deepLinkExpired' : 'common.error'));
       } finally {
         if (pollAbortRef.current === controller) pollAbortRef.current = null;
         if (sessionId === pollSessionRef.current) pollInFlightRef.current = false;
       }
     },
-    [loginWithDeepLink, navigate, t],
+    [loginWithDeepLink, navigate, getReturnUrl, t],
   );
 
   // Deep link auth: request token and start polling with recursive setTimeout
   const startDeepLinkAuth = useCallback(async () => {
+    if (requestCooldown > 0) {
+      setDeepLinkError(t('apiErrors.tooManyRequests'));
+      return;
+    }
     setDeepLinkError('');
     setDeepLinkPolling(true);
     const sessionId = ++pollSessionRef.current;
@@ -357,19 +374,21 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
     pollInFlightRef.current = false;
 
     try {
-      // Consume campaign slug ONCE (first call only).
-      // Clears localStorage on first call, so subsequent retries reuse the ref.
+      // Keep the original campaign for retries even if browser storage changes.
       // Note: referral code is NOT consumed here — deep link auth is for existing
       // bot users where referrals don't apply. Leaving it in localStorage allows
       // other auth methods (OIDC, widget) to pick it up if the user switches paths.
-      if (!codesConsumedRef.current) {
+      if (!campaignCapturedRef.current) {
         capturedCampaignRef.current = getPendingCampaignSlug();
-        codesConsumedRef.current = true;
+        campaignCapturedRef.current = true;
       }
       const capturedCampaign = capturedCampaignRef.current;
 
-      const response = await authApi.requestDeepLinkToken();
+      const controller = new AbortController();
+      pollAbortRef.current = controller;
+      const response = await authApi.requestDeepLinkToken(controller.signal);
       if (!mountedRef.current || sessionId !== pollSessionRef.current) return;
+      pollAbortRef.current = null;
       const { token, bot_username, expires_in } = response;
       setDeepLinkToken(token);
       setDeepLinkBotUsername(bot_username || botUsername);
@@ -378,7 +397,7 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
       // Start first poll
       pollTimeoutRef.current = setTimeout(
         () => void pollDeepLinkSession(token, capturedCampaign, sessionId),
-        DEEPLINK_POLL_INTERVAL_MS,
+        Math.max(DEEPLINK_POLL_INTERVAL_MS, pollAfterRef.current - Date.now()),
       );
 
       // Auto-expire after server-provided TTL
@@ -409,9 +428,14 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
       if (!mountedRef.current || sessionId !== pollSessionRef.current) return;
       // 404 = the deep-link auth routes don't exist on this bot build (< v3.33.0)
       setDeepLinkPolling(false);
+      if (isRateLimitedError(err)) {
+        startRequestCooldown(getRetryAfterSeconds(err) ?? RATE_LIMIT_SECONDS);
+        setDeepLinkError(t('apiErrors.tooManyRequests'));
+        return;
+      }
       setDeepLinkError(t(isEndpointMissingError(err) ? 'auth.botOutdated' : 'common.error'));
     }
-  }, [botUsername, pollDeepLinkSession, t]);
+  }, [botUsername, pollDeepLinkSession, requestCooldown, startRequestCooldown, t]);
 
   // Auto-start for both the explicit choice and the widget failure fallback.
   useEffect(() => {
@@ -435,6 +459,7 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible' && mountedRef.current) {
+        if (Date.now() < pollAfterRef.current) return;
         // Clear any pending throttled timer and trigger an immediate poll
         if (pollTimeoutRef.current) {
           clearTimeout(pollTimeoutRef.current);
@@ -481,12 +506,12 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
 
     return (
       <div className="flex flex-col items-center space-y-5">
-        {scriptFailed && (
+        {scriptFailed && !deepLinkForbidden && (
           <p className="max-w-xs text-center text-xs text-dark-400">
             {t('auth.telegramWidgetBlocked')}
           </p>
         )}
-        {!scriptFailed && (
+        {!scriptFailed && !deepLinkForbidden && (
           <p className="max-w-xs text-center text-xs text-dark-400">{t('auth.deepLinkIntro')}</p>
         )}
 
@@ -549,16 +574,21 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
           </>
         ) : deepLinkError ? (
           <div className="flex flex-col items-center space-y-2">
-            <p className="text-xs text-error-500">{deepLinkError}</p>
-            <Button
-              type="button"
-              variant="link"
-              size="lg"
-              onClick={startDeepLinkAuth}
-              className="text-sm text-accent-400 hover:text-accent-300"
-            >
-              {t('auth.tryAgain')}
-            </Button>
+            <p role="alert" className="text-xs text-error-500">
+              {deepLinkError}
+            </p>
+            {!deepLinkForbidden && (
+              <Button
+                type="button"
+                variant="link"
+                size="lg"
+                onClick={startDeepLinkAuth}
+                disabled={requestCooldown > 0}
+                className="text-sm text-accent-400 hover:text-accent-300"
+              >
+                {t('auth.tryAgain')}
+              </Button>
+            )}
           </div>
         ) : (
           <div className="flex items-center gap-2 text-xs text-dark-400">
@@ -567,7 +597,7 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
           </div>
         )}
 
-        {!scriptFailed && (
+        {(!scriptFailed || deepLinkForbidden) && (
           <Button
             type="button"
             variant="link"
@@ -584,11 +614,13 @@ export default function TelegramLoginButton({ referralCode }: TelegramLoginButto
               setDeepLinkToken(null);
               setDeepLinkPolling(false);
               setDeepLinkError('');
+              setDeepLinkForbidden(false);
+              setScriptFailed(false);
               setManualDeepLink(false);
             }}
             className="min-w-11 px-2 text-xs text-dark-400 underline decoration-dotted hover:text-dark-300"
           >
-            {t('auth.backToWidget')}
+            {t(deepLinkForbidden ? 'auth.loginWithTelegram' : 'auth.backToWidget')}
           </Button>
         )}
       </div>

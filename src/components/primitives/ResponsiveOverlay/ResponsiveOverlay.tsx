@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../Dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../Sheet';
@@ -19,17 +19,23 @@ interface ResponsiveOverlayProps {
   panelClassName?: string;
 }
 
+export const OverlayCoveredContext = createContext(false);
+
 function useDesktopOverlay() {
+  const covered = useContext(OverlayCoveredContext);
   const [desktop, setDesktop] = useState(() =>
     typeof window === 'undefined' ? true : window.matchMedia('(min-width: 768px)').matches,
   );
 
   useEffect(() => {
+    // Swapping Sheet and Dialog remounts the lower layer and steals focus from the top one.
+    if (covered) return;
     const media = window.matchMedia('(min-width: 768px)');
     const update = () => setDesktop(media.matches);
+    update();
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
-  }, []);
+  }, [covered]);
 
   return desktop;
 }
@@ -75,7 +81,7 @@ export function ResponsiveOverlay({
             panelClassName,
             compactHeader && 'flex flex-col gap-1 overflow-hidden',
             fullscreen &&
-              'flex h-dvh max-h-dvh max-w-none flex-col overflow-hidden rounded-none border-0 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]',
+              'flex h-dvh max-h-dvh w-full max-w-none flex-col overflow-hidden rounded-none border-0 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]',
           )}
         >
           <DialogHeader className={centerHeader ? 'px-10 text-center sm:text-center' : 'pr-10'}>

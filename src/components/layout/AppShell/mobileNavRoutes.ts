@@ -51,10 +51,11 @@ const SUBSCRIPTION_SCREENS = /^\/subscriptions(?:\/\d+(?:\/renew)?)?$/;
 
 /** Browsing and settings screens that highlight their parent section. */
 const SECONDARY_SCREENS: readonly { pattern: RegExp; parent: 'dashboard' | 'profile' }[] = [
+  { pattern: /^\/raffles\/\d+(?:\/tickets)?$/, parent: 'profile' },
   { pattern: /^\/admin$/, parent: 'profile' },
   { pattern: /^\/profile\/(accounts|notifications)$/, parent: 'profile' },
   { pattern: /^\/referral$/, parent: 'profile' },
-  { pattern: /^\/(contests|polls|wheel|gift)$/, parent: 'profile' },
+  { pattern: /^\/(contests|polls|wheel|gift|raffles(?:[/]profile)?)$/, parent: 'profile' },
   { pattern: /^\/(instructions|info)(\/[^/]+)?$/, parent: 'profile' },
   { pattern: /^\/news\/[^/]+$/, parent: 'dashboard' },
   { pattern: /^\/balance\/saved-cards$/, parent: 'dashboard' },

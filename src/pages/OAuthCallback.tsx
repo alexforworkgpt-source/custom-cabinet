@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../store/auth';
+import { getLocalizedApiErrorMessage } from '../utils/api-error-display';
+import { consumeLoginCallbackPath } from '../utils/token';
 import { authApi } from '../api/auth';
 import {
   peekLinkOAuthState,
@@ -45,6 +47,8 @@ export default function OAuthCallback() {
     const urlState = searchParams.get('state');
     const deviceId = searchParams.get('device_id');
 
+    // Remove provider parameters even on incomplete or denied callbacks.
+    window.history.replaceState({}, '', '/auth/oauth/callback');
     if (!code || !urlState) {
       setError(t('auth.oauthError', 'Authorization was denied or failed'));
       return;
@@ -75,9 +79,6 @@ export default function OAuthCallback() {
     }
 
     const handle = async () => {
-      // Clear sensitive OAuth params (code, state) from URL immediately for all modes
-      window.history.replaceState({}, '', '/auth/oauth/callback');
-
       if (mode === 'link-browser' && provider && state) {
         // Browser linking: user is authenticated, complete via JWT-protected endpoint
         try {
@@ -102,15 +103,16 @@ export default function OAuthCallback() {
       if (mode === 'login' && provider && state) {
         // Login flow
         if (isAuthenticated) {
-          navigate('/', { replace: true });
+          navigate(consumeLoginCallbackPath(), { replace: true });
           return;
         }
         try {
           await loginWithOAuth(provider, code, state, deviceId);
-          navigate('/', { replace: true });
+          navigate(consumeLoginCallbackPath(), { replace: true });
         } catch (err: unknown) {
-          const detail = getErrorDetail(err);
-          setError(detail || t('auth.oauthError', 'Authorization was denied or failed'));
+          setError(
+            getLocalizedApiErrorMessage(err, getErrorDetail(err) || t('auth.oauthError'), t),
+          );
         }
         return;
       }
@@ -121,6 +123,14 @@ export default function OAuthCallback() {
       try {
         // Provider is resolved server-side from the state token in Redis.
         const response = await authApi.linkServerComplete(code, urlState, deviceId ?? undefined);
+        const pending = response.confirmation_required && response.confirmation_code?.trim();
+        const completed = !response.confirmation_required && response.success;
+        const merging = response.merge_required && response.merge_token;
+        if (!pending && !completed && !merging) {
+          setErrorMode('link-server');
+          setError(t('profile.accounts.linkError'));
+          return;
+        }
         setServerCompleteResponse(response);
       } catch (err: unknown) {
         setErrorMode('link-server');
@@ -131,12 +141,10 @@ export default function OAuthCallback() {
     handle();
   }, [searchParams, loginWithOAuth, navigate, isAuthenticated, t]);
 
-  // Server-complete result: show success with "Return to Telegram" link
-  // (merge redirect is handled by the useEffect above)
-  if (
-    serverLinkResult?.success &&
-    !(serverLinkResult.merge_required && serverLinkResult.merge_token)
-  ) {
+  const confirmationCode = serverLinkResult?.confirmation_required
+    ? serverLinkResult.confirmation_code?.trim()
+    : null;
+  if (serverLinkResult && !(serverLinkResult.merge_required && serverLinkResult.merge_token)) {
     const botUsername = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || '';
     const telegramLink = botUsername ? `https://t.me/${botUsername}` : '';
 
@@ -145,13 +153,38 @@ export default function OAuthCallback() {
         <div className="fixed inset-0 bg-gradient-to-br from-dark-950 via-dark-900 to-dark-950" />
         <div className="relative w-full max-w-md text-center">
           <Card size="lg">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-success-500/20">
-              <CheckIcon className="h-8 w-8 text-success-400" />
-            </div>
-            <h2 className="mb-2 text-lg font-semibold text-dark-50">
-              {t('profile.accounts.linkSuccess')}
-            </h2>
-            <p className="mb-6 text-sm text-dark-400">{t('profile.accounts.returnToTelegram')}</p>
+            {confirmationCode ? (
+              <>
+                <h2 className="mb-4 text-lg font-semibold text-dark-50">
+                  {t('profile.accounts.linkConfirmCodeTitle')}
+                </h2>
+                <p
+                  dir="ltr"
+                  className="mb-4 select-all break-all font-mono text-2xl font-semibold tracking-wider text-dark-50"
+                >
+                  {confirmationCode}
+                </p>
+                <p className="mb-6 break-words text-sm text-dark-300">
+                  {serverLinkResult.provider_email
+                    ? t('profile.accounts.linkConfirmCodeText', {
+                        email: serverLinkResult.provider_email,
+                      })
+                    : t('profile.accounts.linkConfirmCodeTextNoEmail')}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-success-500/20">
+                  <CheckIcon className="h-8 w-8 text-success-400" />
+                </div>
+                <h2 className="mb-2 text-lg font-semibold text-dark-50">
+                  {t('profile.accounts.linkSuccess')}
+                </h2>
+                <p className="mb-6 text-sm text-dark-400">
+                  {t('profile.accounts.returnToTelegram')}
+                </p>
+              </>
+            )}
             {telegramLink && (
               <a
                 href={telegramLink}

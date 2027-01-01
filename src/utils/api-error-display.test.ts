@@ -176,3 +176,40 @@ it('uses fallback for empty detail or message while preserving nonempty unknown 
     '  Provider text  ',
   );
 });
+
+it.each(['account_login_required', 'purchase_refunded'])(
+  'localizes %s without echoing private details',
+  async (code) => {
+    const texts = await Promise.all(
+      ['en', 'ru', 'fa', 'zh'].map(async (language) => {
+        const translation = (await import(`../locales/${language}.json`)).default;
+        const i18n = createInstance();
+        await i18n.init({ lng: language, resources: { [language]: { translation } } });
+        return getLocalizedApiErrorMessage(error({ code, message: 'private detail' }), '', i18n.t);
+      }),
+    );
+    expect(texts).not.toContain('private detail');
+    expect(new Set(texts).size).toBe(4);
+  },
+);
+
+it.each(['en', 'ru', 'fa', 'zh'])(
+  'distinguishes changing email from confirming a link in %s',
+  async (language) => {
+    const translation = (await import(`../locales/${language}.json`)).default;
+    const i18n = createInstance();
+    await i18n.init({
+      lng: language,
+      fallbackLng: false,
+      resources: { [language]: { translation } },
+    });
+    const failure = error({ code: 'login_required_to_verify', message: 'raw detail' });
+    if (!failure.config) throw new Error('test configuration missing');
+    const link = getLocalizedApiErrorMessage(failure, 'fallback', i18n.t);
+    expect(link).toBe(translation.apiErrors.loginRequiredToVerify);
+    failure.config.url = '/cabinet/auth/email/change/verify';
+    const message = getLocalizedApiErrorMessage(failure, 'fallback', i18n.t);
+    expect(message).not.toBe(link);
+    expect(message).toBe(translation.apiErrors.loginRequiredToChangeEmail);
+  },
+);

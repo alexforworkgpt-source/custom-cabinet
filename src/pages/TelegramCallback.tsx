@@ -1,3 +1,4 @@
+import { consumeLoginCallbackPath } from '../utils/token';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +10,7 @@ import { getApiErrorMessage } from '../utils/api-error';
 export default function TelegramCallback() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const destination = useRef<string | null>(null);
   const [searchParams] = useSearchParams();
   const [error, setError] = useState('');
   const loginWithTelegramWidget = useAuthStore((state) => state.loginWithTelegramWidget);
@@ -17,8 +19,12 @@ export default function TelegramCallback() {
   const attemptedSearchRef = useRef<string | null>(null);
 
   useEffect(() => {
+    const finish = () => {
+      destination.current ??= consumeLoginCallbackPath();
+      navigate(destination.current);
+    };
     if (isAuthenticated) {
-      navigate('/');
+      finish();
       return;
     }
 
@@ -65,11 +71,11 @@ export default function TelegramCallback() {
 
       try {
         await loginWithTelegramWidget(widgetData);
-        navigate('/');
+        finish();
       } catch (err: unknown) {
         const needsConsent = consent.capture(err, async (accepted) => {
           await loginWithTelegramWidget(widgetData, accepted);
-          navigate('/');
+          finish();
         });
         if (needsConsent) return;
         setError(getApiErrorMessage(err, t('common.error')));

@@ -218,7 +218,7 @@ test('structured API detail is rendered as its message instead of crashing React
   await expect(page.getByText('Structured callback failure')).toBeVisible();
 });
 
-test('header loads the Telegram avatar from the Bot fallback endpoint @critical-flow', async ({
+test('profile header loads the Telegram avatar from the Bot fallback endpoint @critical-flow', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 768, height: 900 });
@@ -240,9 +240,10 @@ test('header loads the Telegram avatar from the Bot fallback endpoint @critical-
   });
 
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Open menu' }).click();
-
-  await expect(page.getByAltText('Avatar')).toHaveAttribute('src', avatarUrl);
+  await page.getByRole('link', { name: 'Profile', exact: true }).click();
+  const image = page.getByRole('img', { name: 'Profile picture' }).locator('img');
+  await expect(image).toHaveAttribute('src', avatarUrl);
+  await expect(image).toHaveCSS('opacity', '1');
   expect(apiRequests).toContain('GET /api/cabinet/auth/me/avatar');
 });
 

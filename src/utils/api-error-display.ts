@@ -47,12 +47,17 @@ const literalKeys = new Map<string, string>([
   ['Platega recurrent disabled', 'recurringDisabled'],
   ['Lava recurrent disabled', 'recurringDisabled'],
   ['Cashera recurrent disabled', 'recurringDisabled'],
+  // Recurrent checkouts answer the copy limit as a bare code (ValueError → 400).
+  ['max_subscriptions_reached', 'maxSubscriptionsReached'],
+  ['Maximum number of subscriptions reached', 'maxSubscriptionsReached'],
 ]);
 
 // Excludes maintenance/blacklisted (operator reasons), generic provider codes,
 // and money errors whose messages carry amounts not covered by this formatter.
 const codeKeys = new Map<string, string>([
   ['account_deleted', 'accountDeleted'],
+  ['account_login_required', 'accountLoginRequired'],
+  ['purchase_refunded', 'purchaseRefunded'],
   ['no_telegram_id', 'noTelegramId'],
   ['bot_not_configured', 'botNotConfigured'],
   ['empty_message', 'emptyMessage'],
@@ -60,16 +65,21 @@ const codeKeys = new Map<string, string>([
   ['subscription_expired', 'expiredCannotSwitch'],
   ['trial_cannot_switch', 'trialCannotSwitch'],
   ['free_tariff_cannot_switch', 'freeCannotSwitch'],
+  ['switch_terms_changed', 'switchTermsChanged'],
+  ['paid_to_free_switch_blocked', 'paidToFreeBlocked'],
   ['email_auth_disabled', 'emailAuthDisabled'],
   ['registration_invite_required', 'inviteRequired'],
   ['registration_check_unavailable', 'registrationUnavailable'],
   ['legal_consent_required', 'legalConsent'],
   ['channel_subscription_required', 'channelSubscription'],
+  ['login_required_to_verify', 'loginRequiredToVerify'],
+  ['email_in_use_link_in_profile', 'emailInUseLinkInProfile'],
   ['email_unverified_local', 'emailUnverifiedLocal'],
   ['checkout_already_processed', 'checkoutProcessed'],
   ['subscription_tariff_mismatch', 'tariffMismatch'],
   ['subscription_selection_required', 'subscriptionSelection'],
   ['tariff_required', 'tariffRequired'],
+  ['max_subscriptions_reached', 'maxSubscriptionsReached'],
 ]);
 
 // Closed field-label map: backend paths never become arbitrary translation keys.
@@ -164,17 +174,24 @@ function validationMessage(value: unknown, t: TFunction): string | undefined {
 }
 
 /** Display-only localization. Never mutates or reclassifies the Axios error. */
-export function getLocalizedApiErrorMessage(err: unknown, fallback: string, t: TFunction): string {
+export function getLocalizedApiErrorMessage(
+  err: unknown,
+  fallback: string,
+  t: TFunction,
+  unknownMessage: 'preserve' | 'hide' = 'preserve',
+): string {
   if (!axios.isAxiosError(err)) return fallback;
   const detail: unknown = err.response?.data?.detail;
   if (typeof detail === 'string') {
     if (!detail) return fallback;
     const key = literalKeys.get(detail);
+    if (unknownMessage === 'hide') return key ? translate(t, key, fallback) : fallback;
     return key
       ? translate(t, key, detail)
       : (localizeApiErrorTemplate(detail, err.config, t) ?? detail);
   }
   if (Array.isArray(detail)) {
+    if (unknownMessage === 'hide') return fallback;
     const messages = detail
       .map((item) => validationMessage(item, t))
       .filter((message): message is string => Boolean(message));
@@ -186,8 +203,16 @@ export function getLocalizedApiErrorMessage(err: unknown, fallback: string, t: T
     const owned = localizeOwnedStructuredError(detail, err.config, t);
     if (owned !== undefined) return owned;
     const message =
-      typeof detail.message === 'string' && detail.message ? detail.message : fallback;
-    const key = typeof detail.code === 'string' ? codeKeys.get(detail.code) : undefined;
+      unknownMessage === 'preserve' && typeof detail.message === 'string' && detail.message
+        ? detail.message
+        : fallback;
+    const key =
+      detail.code === 'login_required_to_verify' &&
+      err.config?.url?.startsWith('/cabinet/auth/email/change')
+        ? 'loginRequiredToChangeEmail'
+        : typeof detail.code === 'string'
+          ? codeKeys.get(detail.code)
+          : undefined;
     return key ? translate(t, key, message) : message;
   }
   return fallback;

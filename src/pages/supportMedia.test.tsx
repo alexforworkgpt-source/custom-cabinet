@@ -96,3 +96,31 @@ it.each(['create', 'reply'])('preserves mixed image and video types on %s', asyn
   );
   expect(input.accept).toContain('video/mp4');
 });
+
+it('uploads at most ten supported files across selections including documents', async () => {
+  const { container } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <Support />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /Media check/ }));
+  await screen.findByPlaceholderText('support.replyPlaceholder');
+  const input = container.querySelector<HTMLInputElement>('input[type=file]')!;
+  const files = Array.from(
+    { length: 11 },
+    (_, i) => new File(['test'], i + '.mp4', { type: 'video/mp4' }),
+  );
+  const documentFile = new File(['example'], 'sample.pdf', { type: 'application/pdf' });
+  const unknown = new File(['voice'], 'test.ogg', { type: 'audio/ogg' });
+  fireEvent.change(input, { target: { files: [unknown, documentFile, files[0]] } });
+  await screen.findByText(/0.mp4/);
+  fireEvent.change(input, { target: { files: files.slice(1) } });
+  expect(api.upload).toHaveBeenCalledTimes(10);
+  expect(api.upload).toHaveBeenCalledWith(documentFile, 'document');
+  expect(api.upload.mock.calls.map(([file]) => file.name)).toEqual([
+    'sample.pdf',
+    ...files.slice(0, 9).map((file) => file.name),
+  ]);
+});

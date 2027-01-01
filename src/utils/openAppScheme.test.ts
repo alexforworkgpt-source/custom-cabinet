@@ -101,6 +101,13 @@ describe('openAppScheme guard (defense-in-depth)', () => {
     'vbscript://x',
     'file:///etc/passwd',
     'intent://scan/#Intent;end',
+    'JaVaScRiPt://%0aalert(1)',
+    'java\tscript://example',
+    'javascript%3a//example',
+    'chrome://settings',
+    'ms-settings://privacy',
+    'ftp://example.test/',
+    'https://',
     'no-scheme-at-all',
   ])('never navigates for dangerous input (%s)', (url) => {
     const { location, createdIframes } = setup({
@@ -110,6 +117,23 @@ describe('openAppScheme guard (defense-in-depth)', () => {
     expect(location.href).toBe('');
     expect(createdIframes).toHaveLength(0);
   });
+
+  it.each(['Android', 'iPhone'])(
+    'preserves arbitrary VPN schemes and encoded payloads on %s',
+    (userAgent) => {
+      const { location, createdIframes } = setup({ userAgent });
+      const url = 'demo-vpn+client://import/https://example.test/abc+def%2Fghi==?a=1&b=2';
+      openAppScheme(url);
+      if (userAgent === 'iPhone') {
+        expect(location.href).toBe(url);
+        expect(createdIframes).toHaveLength(0);
+      } else {
+        expect(location.href).toBe('');
+        expect(createdIframes).toHaveLength(1);
+        expect(createdIframes[0].src).toBe(url);
+      }
+    },
+  );
 
   it('still opens valid app schemes after the guard', () => {
     const { location } = setup({

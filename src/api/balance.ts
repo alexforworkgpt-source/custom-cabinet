@@ -1,4 +1,6 @@
-﻿import apiClient from './client';
+﻿import { getYooKassaPaymentId } from '@/utils/paymentStatus';
+import apiClient from './client';
+import { safeSession } from '@/utils/safeStorage';
 import i18n from '../i18n';
 import type {
   Balance,
@@ -9,6 +11,19 @@ import type {
   ManualCheckResponse,
   SavedCardsResponse,
 } from '../types';
+
+export class CheckoutStorageError extends Error {}
+
+interface TopUpResponse {
+  payment_id: string;
+  payment_url: string;
+  amount_kopeks: number;
+  amount_rubles: number;
+  status: string;
+  expires_at: string | null;
+  /** Свой экран оплаты (Cashera H2H): строка QR СБП или платёжная ссылка. */
+  qr_payload?: string | null;
+}
 
 export const balanceApi = {
   // Get current balance
@@ -45,16 +60,7 @@ export const balanceApi = {
     paymentOption?: string,
     customerEmail?: string,
     paymentPhone?: string,
-  ): Promise<{
-    payment_id: string;
-    payment_url: string;
-    amount_kopeks: number;
-    amount_rubles: number;
-    status: string;
-    expires_at: string | null;
-    /** Свой экран оплаты (Cashera H2H): строка QR СБП или платёжная ссылка. */
-    qr_payload?: string | null;
-  }> => {
+  ): Promise<TopUpResponse> => {
     const payload: {
       amount_kopeks: number;
       payment_method: string;
@@ -74,6 +80,33 @@ export const balanceApi = {
     }
     payload.language = i18n.language || 'ru';
     const response = await apiClient.post('/cabinet/balance/topup', payload);
+    return response.data;
+  },
+
+  // Keep the same attempt across network errors and reloads. A successful response
+  // has a local payment ID, so the result page can follow the existing transaction.
+  createSavedCardTopUp: async (amountKopeks: number, cardId: number, ownerId: number) => {
+    const key = `cabinet:yookassa:topup:${cardId}:${amountKopeks}:${ownerId}`;
+    const stored = safeSession.getItem(key)?.split('/');
+    const age = Date.now() - Number(stored?.[0]);
+    const checkoutId =
+      stored?.[1] && age >= 0 && age < 23 * 60 * 60 * 1000 ? stored[1] : crypto.randomUUID();
+    const createdAt = checkoutId === stored?.[1] ? stored[0] : Date.now();
+    // Retries share the checkout ID. Only the latest request may retire it.
+    const requestNumber = (Number(stored?.[2]) || 0) + 1;
+    const entry = `${createdAt}/${checkoutId}/${requestNumber}`;
+    if (!safeSession.setItem(key, entry)) {
+      throw new CheckoutStorageError();
+    }
+    const response = await apiClient.post<TopUpResponse>('/cabinet/balance/topup/saved-card', {
+      payment_method: 'yookassa',
+      payment_option: 'saved_card',
+      amount_kopeks: amountKopeks,
+      saved_card_id: cardId,
+      checkout_id: checkoutId,
+    });
+    if (getYooKassaPaymentId(response.data, amountKopeks) && safeSession.getItem(key) === entry)
+      safeSession.removeItem(key);
     return response.data;
   },
 

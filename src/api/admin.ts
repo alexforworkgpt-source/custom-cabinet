@@ -1,3 +1,4 @@
+import type { TicketMediaItem, TicketMediaItemResponse } from '../types';
 import apiClient from './client';
 
 export interface AdminTicketUser {
@@ -8,11 +9,8 @@ export interface AdminTicketUser {
   last_name: string | null;
 }
 
-export interface AdminTicketMediaItem {
-  type: 'photo' | 'video' | 'document';
-  file_id: string;
-  caption?: string | null;
-}
+export type AdminTicketMediaItem = TicketMediaItem;
+export type AdminTicketMediaItemResponse = TicketMediaItemResponse;
 
 export interface AdminTicketMessage {
   id: number;
@@ -22,7 +20,8 @@ export interface AdminTicketMessage {
   media_type: string | null;
   media_file_id: string | null;
   media_caption: string | null;
-  media_items?: AdminTicketMediaItem[] | null;
+  media_token?: string | null;
+  media_items?: AdminTicketMediaItemResponse[] | null;
   created_at: string;
 }
 
@@ -127,7 +126,7 @@ export const adminApi = {
     ticketId: number,
     message: string,
     media?: {
-      media_type?: string;
+      media_type?: AdminTicketMediaItem['type'];
       media_file_id?: string;
       media_caption?: string;
       media_items?: AdminTicketMediaItem[];

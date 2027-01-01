@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { waitForRestingGeometry } from './entranceProbe';
-import { prepareAuthenticatedPage } from './cabinetTestHarness';
+import { prepareAuthenticatedPage, supportsBot53Features } from './cabinetTestHarness';
 
 const connectionUrl = 'https://example.test/selected-subscription-link';
 const subscription = {
@@ -47,7 +47,7 @@ const responses = {
 test('uses the selected backup address in Dashboard and the fresh QR on the target contract', async ({
   page,
 }) => {
-  test.skip(process.env.VITE_UPSTREAM_BOT_SHA !== '64beb370e6d69b23d3b651f91033f3b72e9e1f56');
+  test.skip(!supportsBot53Features);
   const original = 'https://backup.example.test/sub/original';
   const reissued = 'https://backup.example.test/sub/reissued';
   let reads = 0;
@@ -262,3 +262,66 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await page.screenshot({ path: testInfo.outputPath(`dashboard-qr-${colorScheme}-ru.png`) });
   });
 }
+
+test('Mini App sends the original custom link through the local redirect @telegram-flow', async ({
+  page,
+}) => {
+  const target = 'nimb://add/demo+abc%2Fdef==?a=1&b=2';
+  await prepareAuthenticatedPage(page, {
+    responses: {
+      ...responses,
+      '/api/cabinet/subscription/app-config': {
+        platformNames: { windows: { en: 'Windows' } },
+        hasSubscription: true,
+        subscriptionUrl: connectionUrl,
+        platforms: {
+          windows: {
+            displayName: { en: 'Windows' },
+            apps: [
+              {
+                name: 'Nimb',
+                featured: true,
+                deepLink: target,
+                blocks: [
+                  {
+                    title: {},
+                    description: {},
+                    buttons: [{ type: 'subscriptionLink', text: { en: 'Launch Nimb' } }],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'TelegramWebviewProxy', {
+      configurable: true,
+      value: {
+        postEvent(name: string, data: string) {
+          if (name === 'web_app_open_link') document.body.dataset.link = JSON.parse(data).url;
+        },
+      },
+    });
+  });
+  const launch = new URLSearchParams({
+    tgWebAppData: new URLSearchParams({
+      auth_date: '1787443200',
+      hash: 'browser-test-hash',
+      signature: 'browser-test-signature',
+      user: JSON.stringify({ id: 1, first_name: 'Browser', language_code: 'en' }),
+    }).toString(),
+    tgWebAppPlatform: 'tdesktop',
+    tgWebAppVersion: '8.0',
+    tgWebAppThemeParams: JSON.stringify({ bg_color: '#111827', text_color: '#f9fafb' }),
+  });
+  await page.goto('/connection?sub=7&platform=windows&app=Nimb&step=add#' + launch);
+  await page.getByRole('button', { name: 'Launch Nimb' }).click({ timeout: 8000 });
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-link',
+    new URL('/miniapp/redirect.html?url=' + encodeURIComponent(target) + '&lang=en', page.url())
+      .href,
+  );
+});

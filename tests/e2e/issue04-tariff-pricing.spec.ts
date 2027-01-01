@@ -290,3 +290,87 @@ test('uses the Upstream Bot last-day switch quote on desktop and mobile @critica
   expectNoMoneyMutation(apiRequests);
   expect([...unexpectedApiRequests]).toEqual([]);
 });
+
+test('confirms only the shown terms and refreshes a changed quote without a second charge @critical-flow', async ({
+  page,
+}) => {
+  const target = tariff(2, 'Про', { description: 'Переход', periods: [period(30, 50000)] });
+  const { unexpectedApiRequests } = await prepareAuthenticatedPage(page, {
+    language: 'ru',
+    responses: {
+      '/api/cabinet/subscription': {
+        has_subscription: true,
+        subscription: { ...activeSubscription, device_limit: 6, traffic_remaining_gb: 19 },
+      },
+      '/api/cabinet/subscriptions': {
+        subscriptions: [activeSubscription],
+        multi_tariff_enabled: false,
+      },
+      '/api/cabinet/subscription/purchase-options': {
+        sales_mode: 'tariffs',
+        tariffs: [target],
+        current_tariff_id: 1,
+        balance_kopeks: 100000,
+        balance_label: '1000 ₽',
+        subscription_status: 'active',
+        subscription_is_expired: false,
+      },
+    },
+  });
+  const calls: unknown[] = [];
+  let changed = false;
+  await page.route('**/api/cabinet/subscription/tariff/switch**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const preview = url.pathname.endsWith('/preview');
+    calls.push([req.method(), preview, url.search, req.postDataJSON()]);
+    if (!preview) {
+      changed = true;
+      return route.fulfill({ status: 409, json: { detail: { code: 'switch_terms_changed' } } });
+    }
+    return route.fulfill({
+      json: {
+        can_switch: true,
+        current_tariff_id: 1,
+        current_tariff_name: 'Базовый',
+        new_tariff_id: 2,
+        new_tariff_name: 'Про',
+        remaining_days: 2,
+        has_enough_balance: true,
+        upgrade_cost_kopeks: changed ? 57000 : 30000,
+        upgrade_cost_label: changed ? '570 ₽' : '300 ₽',
+        new_traffic_limit_gb: 110,
+        kept_traffic_gb: 10,
+        current_device_limit: 6,
+        new_device_limit: changed ? 2 : 4,
+        extra_devices: 1,
+        extra_devices_cost_kopeks: 0,
+      },
+    });
+  });
+  await page.goto('/subscription/purchase?subscriptionId=42&mode=switch');
+  await cardFor(page, 'Переход').getByRole('button', { name: 'Перейти' }).click();
+  const send = page.getByRole('button', { name: 'Перейти', exact: true }).first();
+  await expect(page.getByText('300 ₽', { exact: true })).toBeVisible();
+  await send.click();
+  const body = { tariff_id: 2, period_days: 30 };
+  const preview = ['POST', true, '?subscription_id=42', body];
+  const charge = (price: number, limit: number) => [
+    'POST',
+    false,
+    '?subscription_id=42',
+    { ...body, expected_upgrade_cost_kopeks: price, expected_device_limit: limit },
+  ];
+  await expect.poll(() => calls.length).toBeGreaterThan(1);
+  expect(calls[1]).toEqual(charge(30000, 4));
+  await expect(page.getByText('570 ₽', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Условия смены изменились');
+  await expect(page.getByText('100 ГБ', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('110 ГБ', { exact: true })).toBeVisible();
+  await expect(page.getByText(/было 6, будет 2/)).toBeVisible();
+  expect(calls).toEqual([preview, charge(30000, 4), preview]);
+  await send.click();
+  await expect.poll(() => calls.length).toBe(5);
+  expect(calls[3]).toEqual(charge(57000, 2));
+  expect([...unexpectedApiRequests]).toEqual([]);
+});

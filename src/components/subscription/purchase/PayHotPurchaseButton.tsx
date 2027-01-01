@@ -11,10 +11,15 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuthStore } from '../../../store/auth';
 import { isUncertainPurchaseOutcome } from '../../../utils/api-error';
 
+import { tariffPurchaseTarget } from '@/utils/tariffPurchaseTarget';
+import { useTariffSelectionError } from './useTariffSelectionError';
 type Props = {
+  onCopyActivated?: () => void;
+  onInvalidSelection?: (key: string) => void;
   tariffId: number | null;
   methods: ('card' | 'sbp')[];
   subscriptionId?: number;
+  asCopy?: boolean;
   periodDays?: number;
   deviceLimit?: number;
   displayedDeviceLimit?: number;
@@ -42,6 +47,7 @@ export function PayHotPurchaseButton(props: Props) {
     method,
     props.tariffId,
     props.subscriptionId,
+    props.asCopy === true,
     props.periodDays,
     props.deviceLimit,
   ]);
@@ -55,6 +61,7 @@ export function PayHotPurchaseButton(props: Props) {
   };
   const applyCheckoutStatus = (nextStatus: string) => {
     setStatus(nextStatus);
+    if (nextStatus === 'ACTIVE') props.onCopyActivated?.();
     if (!isPayHotLocked(nextStatus)) {
       checkout.current = null;
       setQuote(null);
@@ -67,7 +74,7 @@ export function PayHotPurchaseButton(props: Props) {
       const data = await subscriptionApi.quotePayHotRecurring({
         tariff_id: props.tariffId,
         payment_method: method,
-        subscription_id: props.subscriptionId,
+        ...tariffPurchaseTarget(props.asCopy, props.subscriptionId),
         period_days: props.periodDays,
         device_limit: props.deviceLimit,
       });
@@ -134,6 +141,12 @@ export function PayHotPurchaseButton(props: Props) {
       queryClient.invalidateQueries({ queryKey: ['balance'] });
     },
   });
+  useTariffSelectionError(
+    props.onInvalidSelection,
+    quoteMutation.error,
+    purchaseMutation.error,
+    refreshMutation.error,
+  );
   const current = quote?.key === key ? quote.data : null;
   const busy = quoteMutation.isPending || purchaseMutation.isPending || refreshMutation.isPending;
   const selectionChangedAfterAttempt = !!checkout.current && quote?.key !== key;
@@ -208,8 +221,18 @@ export function PayHotPurchaseButton(props: Props) {
           !canQuote || props.disabled || busy || !!unresolved || selectionChangedAfterAttempt
         }
         onClick={() => {
-          if (current && !status) runCheckout(() => purchaseMutation.mutate());
-          else quoteMutation.mutate();
+          if (
+            !current ||
+            status ||
+            (!checkout.current &&
+              (props.asCopy || current.expires_at != null) &&
+              !(Date.parse(current.expires_at) > Date.now()))
+          ) {
+            setQuote(null);
+            quoteMutation.mutate();
+            return;
+          }
+          runCheckout(() => purchaseMutation.mutate());
         }}
       >
         {busy

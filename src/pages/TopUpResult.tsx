@@ -1,9 +1,10 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 
+import YooKassaResult from './YooKassaResult';
 import { balanceApi } from '../api/balance';
 import { useAuthStore } from '../store/auth';
 import { useCurrency } from '../hooks/useCurrency';
@@ -188,6 +189,20 @@ function TimeoutState({ onRetry, onGoBack }: { onRetry: () => void; onGoBack: ()
 // ── Main Component ───────────────────────────────────────────
 
 export default function TopUpResult() {
+  const [params] = useSearchParams();
+  const { method } = useParams();
+  const { key } = useLocation();
+  const methods = [method, ...params.getAll('method')].filter(Boolean);
+  if (
+    methods.some((id) => id?.toLowerCase() === 'yookassa') ||
+    (!methods.length && loadTopUpPendingInfo()?.method_id === 'yookassa')
+  ) {
+    return <YooKassaResult key={key} />;
+  }
+  return <ProviderResult key={key} />;
+}
+
+function ProviderResult() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
@@ -199,7 +214,10 @@ export default function TopUpResult() {
   const cleanedUpRef = useRef(false);
 
   // Load saved payment info from sessionStorage (once on mount)
-  const [pendingInfo] = useState(() => loadTopUpPendingInfo());
+  const [pendingInfo] = useState(() => {
+    const info = loadTopUpPendingInfo();
+    return info?.method_id === 'yookassa' ? null : info;
+  });
 
   // Fallback: read method for external-browser redirects where sessionStorage is unavailable.
   // Providers that reject query strings (Lava) return to /balance/top-up/result/<method>, so
@@ -294,9 +312,9 @@ export default function TopUpResult() {
   }, [canPollById, refetch, refetchLatest]);
 
   const handleGoBack = useCallback(() => {
-    clearTopUpPendingInfo();
+    clearTopUpPendingInfo(pendingInfo);
     navigate('/balance', { replace: true });
-  }, [navigate]);
+  }, [navigate, pendingInfo]);
 
   // Redirect to balance if absolutely no data source available
   useEffect(() => {
@@ -321,7 +339,7 @@ export default function TopUpResult() {
     if (cleanedUpRef.current) return;
     if (resolvedPaid) {
       cleanedUpRef.current = true;
-      clearTopUpPendingInfo();
+      clearTopUpPendingInfo(pendingInfo);
       queryClient.invalidateQueries({ queryKey: ['balance'] });
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({
@@ -334,9 +352,9 @@ export default function TopUpResult() {
       refreshUser();
     } else if (resolvedFailed) {
       cleanedUpRef.current = true;
-      clearTopUpPendingInfo();
+      clearTopUpPendingInfo(pendingInfo);
     }
-  }, [resolvedPaid, resolvedFailed, queryClient, refreshUser]);
+  }, [pendingInfo, resolvedPaid, resolvedFailed, queryClient, refreshUser]);
 
   // Haptic feedback on status resolution (fire once)
   useEffect(() => {

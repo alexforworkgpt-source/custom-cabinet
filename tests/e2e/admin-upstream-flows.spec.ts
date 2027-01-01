@@ -1,162 +1,13 @@
 import { expect, test, type Dialog, type Page } from '@playwright/test';
-import type {
-  UserDetailResponse,
-  UserListItem,
-  UserSubscriptionInfo,
-} from '../../src/api/adminUsers';
-import { browserTestUser, prepareAuthenticatedPage } from './cabinetTestHarness';
-
-const adminUserId = 84_210;
-
-const adminIdentity = {
-  ...browserTestUser,
-  id: 91_001,
-  username: 'browser_admin',
-  first_name: 'Browser Admin',
-  email: 'browser-admin@example.test',
-};
-
-function makeSubscription(overrides: Partial<UserSubscriptionInfo> = {}): UserSubscriptionInfo {
-  return {
-    id: 70_001,
-    status: 'trial',
-    is_trial: true,
-    start_date: '2026-08-01T00:00:00Z',
-    end_date: '2026-08-08T00:00:00Z',
-    traffic_limit_gb: 10,
-    traffic_used_gb: 0,
-    device_limit: 1,
-    tariff_id: 701,
-    tariff_name: 'Local Browser Trial',
-    autopay_enabled: false,
-    sbp_recurring_status: null,
-    sbp_recurring_id: null,
-    is_active: true,
-    days_remaining: 7,
-    purchased_traffic_gb: 0,
-    traffic_purchases: [],
-    ...overrides,
-  };
-}
-
-function makeAdminUser(subscription: UserSubscriptionInfo): UserDetailResponse {
-  return {
-    id: adminUserId,
-    telegram_id: 9_000_084_210,
-    username: 'browser_test_target',
-    first_name: 'Browser',
-    last_name: 'Target',
-    full_name: 'Browser Test Target',
-    status: 'active',
-    language: 'en',
-    balance_kopeks: 0,
-    balance_rubles: 0,
-    email: 'browser-target@example.test',
-    email_verified: true,
-    created_at: '2026-08-01T00:00:00Z',
-    updated_at: null,
-    last_activity: null,
-    cabinet_last_login: null,
-    subscription,
-    subscriptions: [subscription],
-    promo_group: null,
-    referral: {
-      referral_code: 'BROWSER_TARGET',
-      referrals_count: 0,
-      total_earnings_kopeks: 0,
-      commission_percent: null,
-      referred_by_id: null,
-      referred_by_username: null,
-    },
-    total_spent_kopeks: 0,
-    purchase_count: 0,
-    used_promocodes: 0,
-    has_had_paid_subscription: !subscription.is_trial,
-    lifetime_used_traffic_bytes: 0,
-    campaign_name: null,
-    campaign_id: null,
-    restriction_topup: false,
-    restriction_subscription: false,
-    restriction_reason: null,
-    promo_offer_discount_percent: 0,
-    promo_offer_discount_source: null,
-    promo_offer_discount_expires_at: null,
-    recent_transactions: [],
-    remnawave_id: null,
-  };
-}
-
-function adminUserResponses(subscription: UserSubscriptionInfo): Record<string, unknown> {
-  return {
-    [`/api/cabinet/admin/users/${adminUserId}`]: makeAdminUser(subscription),
-    [`/api/cabinet/admin/users/${adminUserId}/referrals`]: {
-      users: [],
-      total: 0,
-      offset: 0,
-      limit: 50,
-    },
-    [`/api/cabinet/admin/users/${adminUserId}/panel-info`]: {
-      found: false,
-      trojan_password: null,
-      vless_uuid: null,
-      ss_password: null,
-      subscription_url: null,
-      happ_link: null,
-      used_traffic_bytes: 0,
-      lifetime_used_traffic_bytes: 0,
-      traffic_limit_bytes: 0,
-      first_connected_at: null,
-      online_at: null,
-      last_connected_node_uuid: null,
-      last_connected_node_name: null,
-    },
-    [`/api/cabinet/admin/users/${adminUserId}/available-tariffs`]: {
-      user_id: adminUserId,
-      promo_group_id: null,
-      promo_group_name: null,
-      tariffs: [],
-      total: 0,
-      current_tariff_id: subscription.tariff_id,
-      current_tariff_name: subscription.tariff_name,
-    },
-    [`/api/cabinet/admin/users/${adminUserId}/node-usage`]: {
-      items: [],
-      categories: [],
-      period_days: 30,
-    },
-    [`/api/cabinet/admin/users/${adminUserId}/subscriptions/${subscription.id}/cispay-recurrent`]: {
-      status: 'none',
-    },
-    [`/api/cabinet/admin/users/${adminUserId}/subscriptions/${subscription.id}/payhot-recurring`]: {
-      status: 'none',
-    },
-    [`/api/cabinet/admin/users/${adminUserId}/devices`]: {
-      devices: [],
-      total: 0,
-      device_limit: subscription.device_limit,
-    },
-  };
-}
-
-async function prepareAdminPage(
-  page: Page,
-  permissions: string[],
-  responses: Record<string, unknown>,
-) {
-  return prepareAuthenticatedPage(page, {
-    user: adminIdentity,
-    responses: {
-      '/api/cabinet/auth/me/is-admin': { is_admin: true },
-      '/api/cabinet/auth/me/permissions': {
-        permissions,
-        roles: ['browser_test_admin'],
-        role_level: 100,
-      },
-      '/api/cabinet/admin/tickets/notifications/unread-count': { unread_count: 0 },
-      ...responses,
-    },
-  });
-}
+import type { UserListItem, UserSubscriptionInfo } from '../../src/api/adminUsers';
+import {
+  adminUserId,
+  adminIdentity,
+  makeSubscription,
+  makeAdminUser,
+  adminUserResponses,
+  prepareAdminPage,
+} from './adminUserFixture';
 
 async function openSubscriptionTab(page: Page, subscription: UserSubscriptionInfo) {
   await page.goto(`/admin/users/${adminUserId}`);
@@ -419,10 +270,14 @@ test('connects traffic-only validation and sends the traffic payload @desktop-fl
   page,
 }) => {
   let createPayload: Record<string, unknown> | undefined;
-  const { unexpectedApiRequests } = await prepareAdminPage(page, ['promocodes:read'], {
-    '/api/cabinet/admin/promo-groups': { items: [], total: 0, limit: 100, offset: 0 },
-    '/api/cabinet/admin/promocodes': { items: [], total: 0, limit: 100, offset: 0 },
-  });
+  const { unexpectedApiRequests } = await prepareAdminPage(
+    page,
+    ['promocodes:read', 'promocodes:create'],
+    {
+      '/api/cabinet/admin/promo-groups': { items: [], total: 0, limit: 100, offset: 0 },
+      '/api/cabinet/admin/promocodes': { items: [], total: 0, limit: 100, offset: 0 },
+    },
+  );
   await page.route('**/api/cabinet/admin/promocodes', async (route) => {
     if (route.request().method() !== 'POST') {
       await route.fallback();
@@ -512,11 +367,15 @@ test('loads and updates traffic in an existing promocode @desktop-flow', async (
     today_uses: 0,
     recent_uses: [],
   };
-  const { unexpectedApiRequests } = await prepareAdminPage(page, ['promocodes:read'], {
-    '/api/cabinet/admin/promo-groups': { items: [], total: 0, limit: 100, offset: 0 },
-    '/api/cabinet/admin/promocodes': { items: [], total: 0, limit: 100, offset: 0 },
-    [`/api/cabinet/admin/promocodes/${promocodeId}`]: existingPromocode,
-  });
+  const { unexpectedApiRequests } = await prepareAdminPage(
+    page,
+    ['promocodes:read', 'promocodes:edit'],
+    {
+      '/api/cabinet/admin/promo-groups': { items: [], total: 0, limit: 100, offset: 0 },
+      '/api/cabinet/admin/promocodes': { items: [], total: 0, limit: 100, offset: 0 },
+      [`/api/cabinet/admin/promocodes/${promocodeId}`]: existingPromocode,
+    },
+  );
   await page.route(`**/api/cabinet/admin/promocodes/${promocodeId}`, async (route) => {
     if (route.request().method() !== 'PATCH') {
       await route.fallback();
@@ -545,4 +404,105 @@ test('loads and updates traffic in an existing promocode @desktop-flow', async (
     subscription_days: 7,
   });
   expect([...unexpectedApiRequests]).toEqual([]);
+});
+
+test('uses managed usage, keeps raw counters separate and resets on selection @critical-flow', async ({
+  page,
+}) => {
+  const sub = makeSubscription({
+    tariff_name: 'Managed',
+    traffic_accounting_mode: 'managed',
+    traffic_remaining_gb: 0,
+    traffic_limit_gb: 110,
+    traffic_used_gb: 18.9,
+    next_traffic_refresh_at: '2027-03-15T12:00:00Z',
+  });
+  const other = makeSubscription({
+    id: 70002,
+    tariff_id: 702,
+    tariff_name: 'Legacy',
+    traffic_limit_gb: 110,
+    traffic_used_gb: 5,
+  });
+  const missing = makeSubscription({
+    ...sub,
+    id: 70003,
+    tariff_id: 703,
+    tariff_name: 'Missing',
+    traffic_remaining_gb: null,
+    next_traffic_refresh_at: null,
+  });
+  const path = `/api/cabinet/admin/users/${adminUserId}`;
+  const responses = {
+    ...adminUserResponses(other),
+    ...adminUserResponses(missing),
+    ...adminUserResponses(sub),
+    [path]: { ...makeAdminUser(sub), subscriptions: [sub, other, missing] },
+  };
+  const { unexpectedApiRequests } = await prepareAdminPage(page, ['users:read'], responses);
+  const ids: number[] = [];
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/cabinet/admin/users/*/panel-info**', async (route) => {
+    const id = Number(new URL(route.request().url()).searchParams.get('subscription_id'));
+    ids.push(id);
+    if (id === other.id) await wait;
+    await route.fulfill({
+      json: {
+        found: id !== missing.id,
+        used_traffic_bytes: Math.round((id === other.id ? 12.3 : 68.9) * 1024 ** 3),
+        lifetime_used_traffic_bytes: 0,
+        traffic_limit_bytes: 110 * 1024 ** 3,
+      },
+    });
+  });
+  await openSubscriptionTab(page, sub);
+  await page.getByText('Managed', { exact: true }).first().click();
+  await expect(page.getByText('18.9 / 110 GB', { exact: true })).toBeVisible();
+  await expect(page.getByText('Panel counter: 68.9 GB')).toBeVisible();
+  const summary = page.getByLabel('Available traffic', { exact: true });
+  await expect(summary).toContainText('0 MB');
+  await expect(summary).toContainText('March');
+  await page.getByText('Back to subscriptions').click();
+  await page.getByText('Legacy', { exact: true }).click();
+  await expect.poll(() => ids.includes(other.id)).toBe(true);
+  await expect(page.getByText('68.9 / 110 GB', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Panel counter/)).toHaveCount(0);
+  await expect(summary).toHaveCount(0);
+  release();
+  await expect(page.getByText('12.3 / 110 GB', { exact: true })).toBeVisible();
+  await page.getByText('Back to subscriptions').click();
+  await page.getByText('Missing', { exact: true }).click();
+  await expect(summary).toContainText('—');
+  await expect(summary).not.toContainText('March');
+  await expect(page.getByText(/Panel counter/)).toHaveCount(0);
+  expect([...unexpectedApiRequests]).toEqual([]);
+});
+
+test('admin creates an owned plan without reusing another subscription ID @desktop-flow', async ({
+  page,
+}) => {
+  const sub = makeSubscription({ status: 'active', is_trial: false, tariff_name: 'Base' });
+  const path = `/api/cabinet/admin/users/${adminUserId}`;
+  await prepareAdminPage(page, ['users:read', 'users:subscription'], {
+    ...adminUserResponses(sub),
+    [path]: {
+      ...makeAdminUser(sub),
+      multi_tariff_enabled: true,
+      subscriptions: [sub, { ...sub, id: 70002 }],
+    },
+    [`${path}/available-tariffs`]: { tariffs: [{ id: 701, name: 'Base' }], total: 1 },
+  });
+  const orders: unknown[] = [];
+  await page.route(`**${path}/subscription`, (route) => {
+    orders.push(route.request().postDataJSON());
+    return route.fulfill({ json: { success: true } });
+  });
+  await openSubscriptionTab(page, sub);
+  await expect(page.getByText('Base · #70002', { exact: true })).toBeVisible();
+  await page.getByRole('combobox').selectOption('701');
+  await page.getByRole('button', { name: 'Create subscription', exact: true }).click();
+  await expect.poll(() => orders).toEqual([{ action: 'create', tariff_id: 701, days: 30 }]);
 });

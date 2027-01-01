@@ -9,10 +9,15 @@ import type {
   OAuthProvider,
   RegisterResponse,
   ServerCompleteResponse,
+  ServerConfirmResponse,
   TokenResponse,
   User,
   UserAvatarResponse,
 } from '../types';
+
+// Only the page that requested the link can collect its result.
+const deepLinkPollSecrets = new Map<string, string>();
+const MAX_DEEP_LINK_POLL_SECRETS = 8;
 
 export const authApi = {
   loginTelegram: async (
@@ -156,6 +161,10 @@ export const authApi = {
     return response.data;
   },
 
+  logoutAll: async (): Promise<void> => {
+    await apiClient.post('/cabinet/auth/logout/all');
+  },
+
   logout: async (refreshToken: string): Promise<void> => {
     await apiClient.post('/cabinet/auth/logout', {
       refresh_token: refreshToken,
@@ -208,7 +217,9 @@ export const authApi = {
     return response.data;
   },
 
-  verifyEmailChange: async (code: string): Promise<{ message: string; email: string }> => {
+  verifyEmailChange: async (
+    code: string,
+  ): Promise<{ message: string; new_email: string; session?: TokenResponse | null }> => {
     const response = await apiClient.post('/cabinet/auth/email/change/verify', {
       code,
     });
@@ -305,6 +316,14 @@ export const authApi = {
     return response.data;
   },
 
+  linkServerConfirm: async (state: string, code: string): Promise<ServerConfirmResponse> => {
+    const response = await apiClient.post<ServerConfirmResponse>(
+      '/cabinet/auth/account/link/server-confirm',
+      { state, code },
+    );
+    return response.data;
+  },
+
   linkServerComplete: async (
     code: string,
     state: string,
@@ -321,8 +340,10 @@ export const authApi = {
     return response.data;
   },
 
-  unlinkProvider: async (provider: string): Promise<{ success: boolean }> => {
-    const response = await apiClient.post<{ success: boolean }>(
+  unlinkProvider: async (
+    provider: string,
+  ): Promise<{ success: boolean; session?: TokenResponse | null }> => {
+    const response = await apiClient.post<{ success: boolean; session?: TokenResponse | null }>(
       `/cabinet/auth/account/unlink/${encodeURIComponent(provider)}`,
     );
     return response.data;
@@ -333,7 +354,9 @@ export const authApi = {
     return response.data;
   },
 
-  requestDeepLinkToken: async (): Promise<{
+  requestDeepLinkToken: async (
+    signal?: AbortSignal,
+  ): Promise<{
     token: string;
     bot_username: string;
     expires_in: number;
@@ -342,8 +365,18 @@ export const authApi = {
       token: string;
       bot_username: string;
       expires_in: number;
-    }>('/cabinet/auth/deeplink/request');
-    return response.data;
+      poll_secret?: string;
+    }>('/cabinet/auth/deeplink/request', undefined, { signal });
+    const { token, bot_username, expires_in, poll_secret } = response.data;
+    deepLinkPollSecrets.delete(token);
+    if (poll_secret) {
+      deepLinkPollSecrets.set(token, poll_secret);
+      if (deepLinkPollSecrets.size > MAX_DEEP_LINK_POLL_SECRETS) {
+        const oldest = deepLinkPollSecrets.keys().next().value;
+        if (oldest !== undefined) deepLinkPollSecrets.delete(oldest);
+      }
+    }
+    return { token, bot_username, expires_in };
   },
 
   pollDeepLinkToken: async (
@@ -359,9 +392,14 @@ export const authApi = {
     // which triggers checkAdminStatus() → 401 → safeRedirectToLogin() → infinite reload.
     const response = await apiClient.post<AuthResponse>(
       '/cabinet/auth/deeplink/poll',
-      { token, campaign_slug: campaignSlug || undefined },
+      {
+        token,
+        poll_secret: deepLinkPollSecrets.get(token),
+        campaign_slug: campaignSlug || undefined,
+      },
       { validateStatus: (status) => status === 200, signal },
     );
+    deepLinkPollSecrets.delete(token);
     return response.data;
   },
 

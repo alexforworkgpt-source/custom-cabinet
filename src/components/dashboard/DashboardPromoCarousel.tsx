@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/primitives/Button';
+import { cn } from '@/lib/utils';
+import RafflePromoContent from './RafflePromoContent';
+import { usePromoSlides } from './usePromoSlides';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { motion } from 'framer-motion';
 import { staggerItem } from '@/components/motion/transitions';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePlatform } from '@/platform';
-import { ArrowRightIcon, PauseIcon, PlayIcon } from '@/components/icons';
+import { ArrowRightIcon, XIcon, PauseIcon, PlayIcon } from '@/components/icons';
 import type { DashboardPromoSlide } from './dashboardPromoSlides';
 import './DashboardPromoCarousel.css';
 
@@ -15,15 +19,29 @@ const SWIPE_THRESHOLD_PX = 40;
 interface DashboardPromoCarouselProps {
   slides: DashboardPromoSlide[];
   loading?: boolean;
+  banner?: DashboardPromoSlide['banner'] | null;
 }
 
 export default function DashboardPromoCarousel({
-  slides,
+  slides: ads,
+  banner,
   loading = false,
 }: DashboardPromoCarouselProps) {
   const { t } = useTranslation();
   const { openTelegramLink } = usePlatform();
-  const [activeIndex, setActiveIndex] = useState(0);
+  const { slides, dismiss } = usePromoSlides(ads, banner);
+  const activeLink = useRef<HTMLAnchorElement>(null);
+  const restoring = useRef(false);
+  useLayoutEffect(() => {
+    if (!restoring.current) return;
+    restoring.current = false;
+    if (slides.length && activeLink.current) activeLink.current.focus({ preventScroll: true });
+    else document.querySelector<HTMLElement>('main h1')?.focus();
+  }, [slides.length]);
+  const [selected, setSelected] = useState<DashboardPromoSlide['id']>();
+  const selectedIndex = slides.findIndex((slide) => slide.id === selected);
+  const activeIndex = Math.max(0, selectedIndex);
+  const nextId = slides[(activeIndex + 1) % slides.length]?.id;
   const [manualPaused, setManualPaused] = useState(false);
   const [interactionPaused, setInteractionPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -45,18 +63,18 @@ export default function DashboardPromoCarousel({
   }, []);
 
   useEffect(() => {
-    setActiveIndex((current) => Math.min(current, Math.max(0, slides.length - 1)));
-  }, [slides.length]);
+    if (selectedIndex < 0) setSelected(undefined);
+  }, [selectedIndex]);
 
   useEffect(() => {
     if (slides.length < 2 || manualPaused || interactionPaused || reducedMotion || !pageVisible) {
       return;
     }
     const timer = window.setTimeout(() => {
-      setActiveIndex((activeIndex + 1) % slides.length);
+      setSelected(nextId);
     }, AUTO_ADVANCE_MS);
     return () => window.clearTimeout(timer);
-  }, [activeIndex, interactionPaused, manualPaused, pageVisible, reducedMotion, slides.length]);
+  }, [nextId, interactionPaused, manualPaused, pageVisible, reducedMotion, slides.length]);
 
   if (slides.length === 0) {
     if (!loading) return null;
@@ -77,8 +95,8 @@ export default function DashboardPromoCarousel({
 
   const activeSlide = slides[activeIndex] ?? slides[0];
   const showPrevious = () =>
-    setActiveIndex((current) => (current - 1 + slides.length) % slides.length);
-  const showNext = () => setActiveIndex((current) => (current + 1) % slides.length);
+    setSelected(slides[(activeIndex - 1 + slides.length) % slides.length].id);
+  const showNext = () => setSelected(nextId);
 
   return (
     <motion.section
@@ -106,6 +124,8 @@ export default function DashboardPromoCarousel({
     >
       <div className="relative min-h-[148px] overflow-hidden rounded-2xl border border-dark-700/60 bg-dark-900 shadow-card sm:min-h-[160px]">
         <Link
+          ref={activeLink}
+          onFocus={() => setSelected(activeSlide.id)}
           key={activeSlide.id}
           to={activeSlide.href}
           target={activeSlide.external ? '_blank' : undefined}
@@ -115,34 +135,61 @@ export default function DashboardPromoCarousel({
             event.preventDefault();
             openTelegramLink(activeSlide.href);
           }}
-          className="dashboard-promo-slide group absolute inset-0 flex overflow-hidden px-5 pb-10 pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-400 motion-safe:animate-fade-in sm:px-6 sm:pb-11 sm:pt-5"
-          aria-label={t(`dashboardPromo.slides.${activeSlide.id}.linkLabel`)}
+          className={
+            activeSlide.banner
+              ? 'dashboard-promo-slide group relative flex px-4 pb-12 pt-4 focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-accent-400 sm:px-6'
+              : 'dashboard-promo-slide group absolute inset-0 flex overflow-hidden px-5 pb-10 pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-400 motion-safe:animate-fade-in sm:px-6 sm:pb-11 sm:pt-5'
+          }
+          aria-label={
+            activeSlide.banner ? undefined : t(`dashboardPromo.slides.${activeSlide.id}.linkLabel`)
+          }
           data-dashboard-promo-slide={activeSlide.id}
         >
-          <div className="relative z-10 max-w-[64%]">
-            <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--promo-primary)]">
-              {t(`dashboardPromo.slides.${activeSlide.id}.eyebrow`)}
-            </p>
-            <h2 className="font-display text-base font-semibold leading-tight text-[var(--promo-title)] sm:text-xl">
-              {t(`dashboardPromo.slides.${activeSlide.id}.title`)}
-            </h2>
-            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--promo-secondary)] sm:text-sm">
-              {t(`dashboardPromo.slides.${activeSlide.id}.description`)}
-            </p>
-            <span className="mt-2 hidden items-center gap-1 text-xs font-semibold text-[var(--promo-primary)] sm:inline-flex">
-              {t(`dashboardPromo.slides.${activeSlide.id}.action`)}
-              <ArrowRightIcon className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 rtl:rotate-180" />
-            </span>
-          </div>
+          {activeSlide.banner ? (
+            <RafflePromoContent banner={activeSlide.banner} />
+          ) : (
+            <>
+              <div className="relative z-10 max-w-[64%]">
+                <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--promo-primary)]">
+                  {t(`dashboardPromo.slides.${activeSlide.id}.eyebrow`)}
+                </p>
+                <h2 className="font-display text-base font-semibold leading-tight text-[var(--promo-title)] sm:text-xl">
+                  {t(`dashboardPromo.slides.${activeSlide.id}.title`)}
+                </h2>
+                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--promo-secondary)] sm:text-sm">
+                  {t(`dashboardPromo.slides.${activeSlide.id}.description`)}
+                </p>
+                <span className="mt-2 hidden items-center gap-1 text-xs font-semibold text-[var(--promo-primary)] sm:inline-flex">
+                  {t(`dashboardPromo.slides.${activeSlide.id}.action`)}
+                  <ArrowRightIcon className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 rtl:rotate-180" />
+                </span>
+              </div>
 
-          <div
-            className="pointer-events-none absolute inset-y-0 end-0 grid w-[42%] place-items-center overflow-hidden pe-1 pb-1.5"
-            aria-hidden="true"
-          >
-            <span className="dashboard-promo-artwork" data-dashboard-promo-art />
-          </div>
+              <div
+                className="pointer-events-none absolute inset-y-0 end-0 grid w-[42%] place-items-center overflow-hidden pe-1 pb-1.5"
+                aria-hidden="true"
+              >
+                <span className="dashboard-promo-artwork" data-dashboard-promo-art />
+              </div>
+            </>
+          )}
         </Link>
 
+        {activeSlide.banner && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="touch-target absolute end-0 top-0 z-10 text-dark-200"
+            aria-label={t('raffle.banner.dismiss')}
+            onClick={() => {
+              restoring.current = true;
+              dismiss();
+            }}
+          >
+            <XIcon />
+          </Button>
+        )}
         {slides.length > 1 && (
           <div className="absolute inset-x-3 bottom-0 z-20 flex h-11 items-center justify-between">
             <div className="flex items-center" aria-label={t('dashboardPromo.slideControls')}>
@@ -150,8 +197,11 @@ export default function DashboardPromoCarousel({
                 <button
                   key={slide.id}
                   type="button"
-                  className="flex h-11 w-11 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-400"
-                  onClick={() => setActiveIndex(index)}
+                  className={cn(
+                    'flex h-11 w-11 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-400',
+                    slides.length > 5 && !reducedMotion && 'w-9 sm:w-11',
+                  )}
+                  onClick={() => setSelected(slide.id)}
                   aria-label={t('dashboardPromo.showSlide', {
                     current: index + 1,
                     total: slides.length,

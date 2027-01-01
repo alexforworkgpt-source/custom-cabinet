@@ -1,5 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { prepareAuthenticatedPage } from './cabinetTestHarness';
+
+async function pasteLink(page: Page) {
+  const pasted = await page.evaluateHandle(() =>
+    document.body.appendChild(document.createElement('textarea')),
+  );
+  await pasted.focus();
+  await page.keyboard.press('ControlOrMeta+v');
+  return pasted.inputValue();
+}
 
 const link = 'happ://crypt4/demo+abc%2Fdef==?a=1&b=2';
 const encoded = encodeURIComponent(link).replaceAll('%2B', '+');
@@ -39,12 +48,7 @@ test('add copies sub immediately, otherwise preserving the full deep link includ
     await expect(copy).toBeVisible({ timeout: 3000 });
     await copy.click();
     await expect(page.getByText('Скопировано!')).toBeVisible();
-    const pasted = await page.evaluateHandle(() =>
-      document.body.appendChild(document.createElement('textarea')),
-    );
-    await pasted.focus();
-    await page.keyboard.press('ControlOrMeta+v');
-    expect(await pasted.inputValue()).toBe(value || link);
+    expect(await pasteLink(page)).toBe(value || link);
   }
 });
 
@@ -94,3 +98,36 @@ test('invalid app links only offer a return to subscriptions', async ({ page }) 
   await expect(page.getByRole('button')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Перейти к подписке' })).toBeVisible();
 });
+
+for (const [scheme, name] of [
+  ['dodoapp', 'DoDo'],
+  ['nimb', 'Nimb'],
+]) {
+  test(`preserves the ${name} URL on connect and add`, async ({ page, context }) => {
+    await prepareAuthenticatedPage(page, { language: 'ru' });
+    await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+    const target = link.replace('happ:', scheme + ':');
+    const session = await context.newCDPSession(page);
+    await session.send('Page.enable');
+    const attempts: string[] = [];
+    session.on('Page.frameRequestedNavigation', ({ url }) => {
+      if (url.startsWith(scheme + ':')) attempts.push(url);
+    });
+    for (const path of ['connect?url', 'add?deeplink']) {
+      const value = encodeURIComponent(target);
+      await page.goto(
+        '/' + path + '=' + (path.startsWith('connect') ? value.replaceAll('%2B', '+') : value),
+        { waitUntil: 'domcontentloaded' },
+      );
+      await expect(page.getByRole('heading', { name: 'Открываем ' + name })).toBeVisible({
+        timeout: 3000,
+      });
+      await page.getByRole('button', { name: 'Скопировать ссылку', exact: true }).click();
+      await expect(page.getByText('Скопировано!')).toBeVisible();
+      expect(await pasteLink(page)).toBe(target);
+      await page.getByRole('button', { name: 'Открыть ' + name }).click();
+      await expect.poll(() => attempts, { timeout: 1700 }).toEqual([target]);
+      attempts.length = 0;
+    }
+  });
+}

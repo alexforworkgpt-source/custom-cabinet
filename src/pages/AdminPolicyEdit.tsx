@@ -9,6 +9,8 @@ import {
   type UpdatePolicyPayload,
 } from '@/api/rbac';
 import { AdminBackButton } from '@/components/admin';
+import { getLocalizedApiErrorMessage } from '@/utils/api-error-display';
+import { uneditableConditionKeys } from '@/utils/policyConditions';
 import { XIcon } from '@/components/icons';
 import { PageSkeleton, Skeleton } from '@/components/ui/skeleton';
 
@@ -17,7 +19,6 @@ import { PageSkeleton, Skeleton } from '@/components/ui/skeleton';
 interface PolicyConditions {
   time_range?: { start: string; end: string };
   ip_whitelist?: string[];
-  rate_limit?: number;
   weekdays?: number[];
 }
 
@@ -33,7 +34,6 @@ interface PolicyFormData {
   conditionsEnabled: {
     time_range: boolean;
     ip_whitelist: boolean;
-    rate_limit: boolean;
     weekdays: boolean;
   };
 }
@@ -49,13 +49,11 @@ const INITIAL_FORM: PolicyFormData = {
   conditions: {
     time_range: { start: '09:00', end: '18:00' },
     ip_whitelist: [],
-    rate_limit: 100,
     weekdays: [1, 2, 3, 4, 5],
   },
   conditionsEnabled: {
     time_range: false,
     ip_whitelist: false,
-    rate_limit: false,
     weekdays: false,
   },
 };
@@ -76,10 +74,6 @@ function parseConditions(raw: Record<string, unknown>): PolicyConditions {
     result.ip_whitelist = raw.ip_whitelist.filter((ip): ip is string => typeof ip === 'string');
   }
 
-  if (typeof raw.rate_limit === 'number') {
-    result.rate_limit = raw.rate_limit;
-  }
-
   if (Array.isArray(raw.weekdays)) {
     result.weekdays = raw.weekdays.filter((d): d is number => typeof d === 'number');
   }
@@ -98,9 +92,6 @@ function buildConditionsPayload(
   }
   if (enabled.ip_whitelist && conditions.ip_whitelist && conditions.ip_whitelist.length > 0) {
     result.ip_whitelist = conditions.ip_whitelist;
-  }
-  if (enabled.rate_limit && conditions.rate_limit !== undefined) {
-    result.rate_limit = conditions.rate_limit;
   }
   if (enabled.weekdays && conditions.weekdays && conditions.weekdays.length > 0) {
     result.weekdays = conditions.weekdays;
@@ -219,15 +210,21 @@ export default function AdminPolicyEdit() {
   const [formError, setFormError] = useState<string | null>(null);
 
   // Fetch policy for editing
-  const { isLoading: isLoadingPolicy } = useQuery({
+  const {
+    isLoading: isLoadingPolicy,
+    fetchStatus,
+    isError: readFailed,
+    data: loadedPolicy,
+  } = useQuery({
     queryKey: ['admin-policy', id],
+    refetchOnMount: 'always',
     queryFn: () => rbacApi.getPolicies(),
     enabled: isEdit,
     select: useCallback(
       (policies: AccessPolicy[]) => {
         const policy = policies.find((p) => p.id === Number(id));
         if (policy) {
-          const parsed = parseConditions(policy.conditions);
+          const parsed = parseConditions(policy.conditions ?? {});
           const actions = Array.isArray(policy.actions) ? policy.actions : [];
 
           setFormData({
@@ -241,14 +238,12 @@ export default function AdminPolicyEdit() {
             conditions: {
               time_range: parsed.time_range ?? { start: '09:00', end: '18:00' },
               ip_whitelist: parsed.ip_whitelist ?? [],
-              rate_limit: parsed.rate_limit ?? 100,
               weekdays: parsed.weekdays ?? [1, 2, 3, 4, 5],
             },
             conditionsEnabled: {
               time_range: !!parsed.time_range,
-              ip_whitelist: !!parsed.ip_whitelist && parsed.ip_whitelist.length > 0,
-              rate_limit: parsed.rate_limit !== undefined,
-              weekdays: !!parsed.weekdays && parsed.weekdays.length > 0,
+              ip_whitelist: !!parsed.ip_whitelist,
+              weekdays: !!parsed.weekdays,
             },
           });
         }
@@ -257,6 +252,10 @@ export default function AdminPolicyEdit() {
       [id],
     ),
   });
+
+  const unsupported = uneditableConditionKeys(loadedPolicy?.conditions ?? {});
+  const saveBlocked =
+    isEdit && (fetchStatus !== 'idle' || readFailed || !loadedPolicy || unsupported.length > 0);
 
   const { data: roles } = useQuery({
     queryKey: ['admin-roles'],
@@ -275,8 +274,8 @@ export default function AdminPolicyEdit() {
       queryClient.invalidateQueries({ queryKey: ['admin-policies'] });
       navigate('/admin/policies');
     },
-    onError: () => {
-      setFormError(t('admin.policies.errors.createFailed'));
+    onError: (err: unknown) => {
+      setFormError(getLocalizedApiErrorMessage(err, t('admin.policies.errors.createFailed'), t));
     },
   });
 
@@ -287,8 +286,8 @@ export default function AdminPolicyEdit() {
       queryClient.invalidateQueries({ queryKey: ['admin-policies'] });
       navigate('/admin/policies');
     },
-    onError: () => {
-      setFormError(t('admin.policies.errors.updateFailed'));
+    onError: (err: unknown) => {
+      setFormError(getLocalizedApiErrorMessage(err, t('admin.policies.errors.updateFailed'), t));
     },
   });
 
@@ -321,6 +320,7 @@ export default function AdminPolicyEdit() {
   const handleSubmit = useCallback(
     (e: React.SyntheticEvent) => {
       e.preventDefault();
+      if (saveBlocked) return;
       setFormError(null);
 
       if (!formData.name.trim()) {
@@ -367,7 +367,7 @@ export default function AdminPolicyEdit() {
         createMutation.mutate(payload);
       }
     },
-    [formData, isEdit, id, createMutation, updateMutation, t],
+    [formData, isEdit, id, createMutation, updateMutation, t, saveBlocked],
   );
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
@@ -393,6 +393,11 @@ export default function AdminPolicyEdit() {
         </div>
       </div>
 
+      {isEdit && readFailed && (
+        <p role="alert" className="text-sm text-error-400">
+          {t('admin.policies.errors.loadFailed')}
+        </p>
+      )}
       {/* Form */}
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Basic info */}
@@ -578,6 +583,16 @@ export default function AdminPolicyEdit() {
           <label className="mb-3 block text-sm font-medium text-dark-200">
             {t('admin.policies.form.conditions')}
           </label>
+          {unsupported.length > 0 && (
+            <p
+              role="alert"
+              className="mb-3 rounded-lg border border-warning-500/30 bg-warning-500/10 p-3 text-sm text-warning-400"
+            >
+              {t('admin.policies.conditions.unsupported', {
+                keys: unsupported.join(', '),
+              })}
+            </p>
+          )}
           <div className="space-y-2">
             {/* Time range */}
             <ConditionToggle
@@ -662,44 +677,6 @@ export default function AdminPolicyEdit() {
               />
             </ConditionToggle>
 
-            {/* Rate limit */}
-            <ConditionToggle
-              label={t('admin.policies.conditions.rateLimit')}
-              enabled={formData.conditionsEnabled.rate_limit}
-              onToggle={() =>
-                setFormData((prev) => ({
-                  ...prev,
-                  conditionsEnabled: {
-                    ...prev.conditionsEnabled,
-                    rate_limit: !prev.conditionsEnabled.rate_limit,
-                  },
-                }))
-              }
-            >
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={1}
-                  max={10000}
-                  value={formData.conditions.rate_limit ?? 100}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      conditions: {
-                        ...prev.conditions,
-                        rate_limit: Math.max(1, Number(e.target.value) || 1),
-                      },
-                    }))
-                  }
-                  className="w-24 rounded-lg border border-dark-600 bg-dark-900 px-2 py-1.5 text-sm text-dark-100 outline-none focus:border-accent-500"
-                  aria-label={t('admin.policies.conditions.rateLimitValue')}
-                />
-                <span className="text-xs text-dark-500">
-                  {t('admin.policies.conditions.perHour')}
-                </span>
-              </div>
-            </ConditionToggle>
-
             {/* Weekdays */}
             <ConditionToggle
               label={t('admin.policies.conditions.weekdays')}
@@ -762,7 +739,7 @@ export default function AdminPolicyEdit() {
             </button>
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={saveBlocked || isSaving}
               className="rounded-lg bg-accent-500 px-4 py-2 text-on-accent transition-colors hover:bg-accent-600 disabled:opacity-50"
             >
               {isSaving ? t('admin.policies.form.saving') : t('admin.policies.form.save')}

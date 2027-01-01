@@ -1,4 +1,8 @@
 import React from 'react';
+import { BrowserRouter, matchPath, Route, Routes } from 'react-router';
+import { PlatformProvider } from './platform/PlatformProvider';
+import { hasBot54Contract } from './config/upstreamBotContract';
+import { raffleRoutes } from './config/raffleRoutes';
 import ReactDOM from 'react-dom/client';
 import { MotionConfig } from 'framer-motion';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -60,6 +64,11 @@ if (typeof objectWithHasOwn.hasOwn !== 'function') {
 // requests can expose it through a later URL or Referer.
 captureContactPrefillFromUrl();
 
+// Public results never start an account session, even in a signed-in browser.
+const publicResults =
+  hasBot54Contract() && Boolean(matchPath(raffleRoutes.numbers.path, location.pathname));
+const PublicRaffleNumbers = React.lazy(() => import('./pages/PublicRaffleNumbers'));
+
 // Only initialize Telegram SDK when running inside Telegram
 const isTelegramEnv =
   !!(window as unknown as Record<string, unknown>).TelegramWebviewProxy ||
@@ -70,7 +79,7 @@ const HMR_KEY = '__tg_sdk_initialized';
 const alreadyInitialized = (window as unknown as Record<string, unknown>)[HMR_KEY] === true;
 let telegramLanguageReady = Promise.resolve();
 
-if (isTelegramEnv && !alreadyInitialized) {
+if (!publicResults && isTelegramEnv && !alreadyInitialized) {
   (window as unknown as Record<string, unknown>)[HMR_KEY] = true;
 
   try {
@@ -119,27 +128,28 @@ if (isTelegramEnv && !alreadyInitialized) {
 
     miniAppReady();
   } catch {}
-} else if (!isTelegramEnv) {
+} else if (!publicResults && !isTelegramEnv) {
   // Outside Telegram — still clear stale session tokens if any
   clearStaleSessionIfNeeded(null);
 }
 
-// Bootstrap auth after the Telegram SDK is initialised so CloudStorage-backed
-// refresh-token recovery can run inside initialize() (launch params + CloudStorage
-// are only available post-init()).
-void useAuthStore.getState().initialize();
+if (!publicResults) {
+  // Bootstrap auth after the Telegram SDK is initialised so CloudStorage-backed
+  // refresh-token recovery can run inside initialize() (launch params + CloudStorage
+  // are only available post-init()).
+  void useAuthStore.getState().initialize();
 
-// In parallel with auth bootstrap, eagerly check backend liveness so a dead
-// backend paints the ServiceUnavailableScreen immediately instead of flashing
-// the /login page first.
-void checkBackendOnStartup();
+  // In parallel with auth bootstrap, eagerly check backend liveness so a dead
+  // backend paints the ServiceUnavailableScreen immediately instead of flashing
+  // the /login page first.
+  void checkBackendOnStartup();
 
-if ('requestIdleCallback' in window) {
-  requestIdleCallback(() => initLogoPreload());
-} else {
-  setTimeout(initLogoPreload, 100);
+  if ('requestIdleCallback' in window) {
+    requestIdleCallback(() => initLogoPreload());
+  } else {
+    setTimeout(initLogoPreload, 100);
+  }
 }
-
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -162,15 +172,16 @@ if (!rootElement) {
 
 // On the first visit, give the operator palette a bounded chance to arrive.
 // Later visits already have the validated inline hint from index.html.
-const themeColorsReady = readThemeColorsHint()
-  ? Promise.resolve()
-  : Promise.race([
-      queryClient
-        .fetchQuery(themeColorsQueryOptions())
-        .then((colors) => applyThemeColors(colors))
-        .catch(() => undefined),
-      new Promise<void>((resolve) => setTimeout(resolve, UI.THEME_COLORS_FIRST_PAINT_TIMEOUT_MS)),
-    ]);
+const themeColorsReady =
+  publicResults || readThemeColorsHint()
+    ? Promise.resolve()
+    : Promise.race([
+        queryClient
+          .fetchQuery(themeColorsQueryOptions())
+          .then((colors) => applyThemeColors(colors))
+          .catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, UI.THEME_COLORS_FIRST_PAINT_TIMEOUT_MS)),
+      ]);
 
 void Promise.all([i18nReady, telegramLanguageReady, themeColorsReady]).then(() => {
   ReactDOM.createRoot(rootElement).render(
@@ -178,7 +189,19 @@ void Promise.all([i18nReady, telegramLanguageReady, themeColorsReady]).then(() =
       <ErrorBoundary level="app">
         <QueryClientProvider client={queryClient}>
           <MotionConfig reducedMotion="user">
-            <AppWithNavigator />
+            {publicResults ? (
+              <PlatformProvider>
+                <BrowserRouter>
+                  <React.Suspense fallback={null}>
+                    <Routes>
+                      <Route path={raffleRoutes.numbers.path} element={<PublicRaffleNumbers />} />
+                    </Routes>
+                  </React.Suspense>
+                </BrowserRouter>
+              </PlatformProvider>
+            ) : (
+              <AppWithNavigator />
+            )}
           </MotionConfig>
         </QueryClientProvider>
       </ErrorBoundary>

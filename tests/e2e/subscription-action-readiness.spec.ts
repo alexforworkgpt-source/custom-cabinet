@@ -60,7 +60,7 @@ test('uses a noninteractive loading surface for an unknown sales mode on a cold 
   try {
     await page.goto('/subscriptions/42');
     const loading = page.locator('[data-subscription-management-loading]');
-    await expect(loading.getByRole('status', { name: /Загрузка/ })).toBeVisible();
+    await expect(loading.and(page.getByRole('status', { name: /Загрузка/ }))).toBeVisible();
     await expect(loading.locator('button, a')).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Мои устройства/ })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Продлить подписку/ })).toHaveCount(0);
@@ -94,7 +94,7 @@ test('reserves the trial action while conditions are pending without allowing na
   try {
     await page.goto('/subscriptions/42');
     const loading = page.locator('[data-subscription-management-loading]');
-    await expect(loading.getByRole('status', { name: /Загрузка/ })).toBeVisible();
+    await expect(loading.and(page.getByRole('status', { name: /Загрузка/ }))).toBeVisible();
     await expect(loading.locator('button, a')).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Мои устройства/ })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Выберите тариф/ })).toHaveCount(0);
@@ -254,7 +254,7 @@ for (const path of ['/api/cabinet/subscription', '/api/cabinet/subscription/purc
   });
 }
 
-test('offers purchase before trial availability resolves and keeps it in place when trial appears', async ({
+test('reserves one action before trial availability resolves and keeps the welcome banner in place', async ({
   page,
 }) => {
   const trial = deferred();
@@ -278,26 +278,29 @@ test('offers purchase before trial availability resolves and keeps it in place w
     await trial.promise;
     await route.fallback();
   });
-  const purchase = page.getByRole('link', { name: 'Выберите тариф', exact: true });
+  const welcome = page.getByRole('region', { name: 'Добро пожаловать!', exact: true });
+
+  const purchase = welcome.getByRole('link', { name: 'Выберите тариф', exact: true });
   const balance = page.getByRole('link', { name: /Баланс/ }).first();
   let before: { y: number } | null = null;
   try {
     await page.goto('/');
-    await expect(purchase).toBeVisible();
+    await expect(welcome.getByRole('status')).toBeVisible();
     await expect(balance).toHaveCount(0);
-    await expect(purchase).toHaveAttribute('href', '/subscription/purchase');
+    await expect(welcome.locator('a,button')).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
-    before = await purchase.boundingBox();
+    before = await welcome.boundingBox();
   } finally {
     trial.release();
   }
   await expect(
     page.getByRole('button', { name: 'Активировать бесплатно', exact: true }),
   ).toBeVisible();
-  const after = await purchase.boundingBox();
+  const after = await welcome.boundingBox();
   if (!before || !after)
-    throw new Error('Purchase must remain visible before and after trial data');
+    throw new Error('The welcome banner must remain visible before and after trial data');
   expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
-  await expect(purchase).toHaveCount(1);
+  await expect(purchase).toHaveCount(0);
+  await expect(welcome.getByRole('status')).toHaveCount(0);
   await expect(balance).toBeVisible();
 });

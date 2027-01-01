@@ -7,6 +7,7 @@
       "!node_modules",
       "!public",
       "!.scratch",
+      "!.local-mock",
       "!package-lock.json",
       "!**/*.min.js",
       "!**/*.min.css"

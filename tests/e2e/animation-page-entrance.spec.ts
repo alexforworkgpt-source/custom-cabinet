@@ -43,7 +43,12 @@ for (const feature of ['contests', 'polls'])
       },
     });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await recordEntrances(page, { heading: { css: 'main h1' }, list: { css: 'main .grid > div' } });
+    // Profile also contains a grid during the return transition.
+    const path = '/' + feature;
+    await recordEntrances(page, {
+      heading: { css: 'main h1', path },
+      list: { css: 'main .grid > div:has(h3)', path },
+    });
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -82,7 +87,11 @@ for (const feature of ['contests', 'polls'])
   });
 
 for (const item of [
-  { route: '/info', content: 'main nav[aria-label="Information"], main div.flex-wrap.gap-2.pb-1' },
+  {
+    route: '/info',
+    content:
+      'main nav[aria-label="Information"]:not(:has(a[href="/instructions"])), main div.flex-wrap.gap-2.pb-1',
+  },
   { route: '/info/entrance', content: 'main .prose' },
   { route: '/referral', content: 'main .cabinet-page-hero--referral' },
 ])
@@ -92,7 +101,11 @@ for (const item of [
       featureFlags: { referralEnabled: true },
     });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await recordEntrances(page, { heading: { css: 'main h1' }, content: { css: item.content } });
+    // The Profile hub has its own Information navigation while going back.
+    await recordEntrances(page, {
+      heading: { css: 'main h1', path: item.route },
+      content: { css: item.content, path: item.route },
+    });
     await page.goto(item.route);
     await expectFadeEntrance(page, 'heading');
     await expectFadeEntrance(page, 'content');
