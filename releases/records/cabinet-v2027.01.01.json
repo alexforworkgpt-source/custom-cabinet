@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "cabinet": {
+    "tag": "cabinet-v2027.01.01",
+    "sha": "e3505526963426c2ea2666828f36bb47fed66270",
+    "tree_sha": "88f44f8e5f30f5097158c22b04f7014fbe381e60"
+  },
+  "upstream": {
+    "repository": "https://github.com/BEDOLAGA-DEV/bedolaga-cabinet.git",
+    "tag": "v1.79.0",
+    "sha": "821c7b71823573a756de00418acb25118ede1c9c"
+  },
+  "bot": {
+    "repository": "https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot.git",
+    "sha": "bbcdac1cd47729b848e125e47917fb25e36794bd",
+    "backend_contract": "1",
+    "compatibility_evidence": "https://github.com/alexforworkgpt-source/installer/blob/5f2c8cdeda2bfc5392120dcd219f04079d1f9534/releases/evidence/cabinet-bot54-live-20270101.md"
+  },
+  "changes": [
+    "Adapt Upstream Cabinet v1.84.0 (2bc58a8f1f8ede607efbecb7352cdfa38922c896) to unchanged Bot v5.4.0, retaining the recorded historical upstream baseline v1.79.0, Custom Cabinet design and existing flows.",
+    "Integrate accepted R1–R9 adaptations including raffle registration form and consent, public numbers and protected admin screens through the existing Bot API.",
+    "Fix four npm advisories in axios, es-toolkit, parse5 and postcss-selector-parser; verified npm audit zero all/runtime."
+  ],
+  "limitations": [
+    {
+      "id": "classic-auto-purchase",
+      "status": "OPEN",
+      "summary": "Classic purchase still requires manual confirmation after balance top-up; accepted known limitation."
+    },
+    {
+      "id": "physical-telegram-device",
+      "status": "BLOCKED",
+      "summary": "Physical Telegram Mini App and native-client coverage remains unverified."
+    },
+    {
+      "id": "live-provider-coverage",
+      "status": "BLOCKED",
+      "summary": "Actual VPN/QR/device connection, active subscription states, external Panel and merchant sandbox checkout/recurring flows remain unverified."
+    },
+    {
+      "id": "live-raffle-admin-staff",
+      "status": "OPEN",
+      "summary": "Full live R9 administrator/staff and write scenarios remain unverified; ordinary-user UI guards and local mocked coverage passed."
+    }
+  ],
+  "frontend_policy": {
+    "bscheker": "excluded",
+    "simple_mode": "excluded"
+  },
+  "owner_approved": true
+}
