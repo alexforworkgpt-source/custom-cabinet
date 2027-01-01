@@ -30,6 +30,32 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('rotates the session marker and permits login and logout without randomUUID', () => {
+  const oldSignal = tokenStorage.sessionSignal;
+  const oldMarker = localStorage.getItem('cabinet_session_id');
+  const getRandomValues = vi.fn(crypto.getRandomValues.bind(crypto));
+  vi.stubGlobal('crypto', { getRandomValues });
+  try {
+    tokenStorage.setTokens('new-access', 'new-refresh');
+    const loginMarker = localStorage.getItem('cabinet_session_id');
+    expect(loginMarker).toBeTruthy();
+    expect(loginMarker).not.toBe(oldMarker);
+    expect(sessionStorage.getItem('cabinet_session_id')).toBe(loginMarker);
+    expect(oldSignal.aborted).toBe(true);
+    expect(tokenStorage.getAccessToken()).toBe('new-access');
+    expect(tokenStorage.getRefreshToken()).toBe('new-refresh');
+    const loginSignal = tokenStorage.sessionSignal;
+    tokenStorage.clearTokens();
+    expect(loginSignal.aborted).toBe(true);
+    expect(localStorage.getItem('cabinet_session_id')).not.toBe(loginMarker);
+    expect(tokenStorage.getAccessToken()).toBeNull();
+    expect(tokenStorage.getRefreshToken()).toBeNull();
+    expect(getRandomValues).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('shares a single v5.4 rotation and saves the returned pair in the existing stores', async () => {
   const post = vi.spyOn(axios, 'post').mockResolvedValue({
     data: { access_token: 'fresh-access', refresh_token: 'fresh-refresh' },
